@@ -83,7 +83,10 @@ object PlayerHub {
     private val autoplayIds = mutableSetOf<String>()
     private var generation = 0
     private var autoplayJob: Job? = null
-    private var autoplaySeed: String? = null
+    private var radioJob: Job? = null
+    /** The last song autoplay already filled the queue after; set only once songs were added. */
+    private var autoplayFilled: String? = null
+    private var autoplayFailedAt = 0L
     /** A song played on its own or a radio: autoplay carries on under Repeat All. */
     private var openEnded = false
     /** The play order before shuffle came on, or null while not shuffled. */
@@ -108,14 +111,18 @@ object PlayerHub {
                     // so surfaces keep the same list instance and skip diffing it
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) readQueue()
                     publish()
-                    if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) maybeAutoplay()
+                    if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                        (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED)
+                    ) maybeAutoplay()
                 }
 
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && _sleep.value?.endOfSong == true) {
-                        controller?.pause()
-                        cancelSleep()
-                    }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    // The service paused at the end of the song for the sleep timer: it has done its job
+                    if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && _sleep.value?.endOfSong == true) cancelSleep()
+                }
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_ENDED && _sleep.value?.endOfSong == true) cancelSleep()
                 }
             })
             readQueue()
@@ -127,20 +134,47 @@ object PlayerHub {
         }
     }
 
+    /**
+     * Plays [queue] from [start]. With shuffle on, the chosen song plays first and the rest follow
+     * shuffled, and turning shuffle off restores the list's own order.
+     */
     fun playQueue(queue: List<Track>, start: Int = 0) {
         val c = controller ?: return
+        if (queue.isEmpty()) return
         queue.forEach { tracks[it.id] = it }
         newQueue(openEnded = queue.size == 1)
-        c.setMediaItems(queue.map { it.toMediaItem() }, start, 0L)
+        val from = start.coerceIn(0, queue.lastIndex)
+        val order = if (Prefs.shuffle.value && queue.size > 1) {
+            original = queue.map { it.id }
+            QueueRules.shuffleFrom(queue.size, from).map { queue[it] }
+        } else queue
+        c.setMediaItems(order.map { it.toMediaItem() }, if (order === queue) from else 0, 0L)
         c.prepare()
         c.play()
+    }
+
+    /** An album's or playlist's Shuffle button: turns shuffle on and starts from a random song. */
+    fun playShuffled(queue: List<Track>) {
+        if (queue.isEmpty()) return
+        Prefs.shuffle.set(true)
+        playQueue(queue, kotlin.random.Random.nextInt(queue.size))
+    }
+
+    /** Puts songs back at [index], for Undo. */
+    fun insertAt(index: Int, tracks: List<Track>) {
+        val c = controller ?: return
+        if (tracks.isEmpty()) return
+        tracks.forEach { this.tracks[it.id] = it }
+        c.addMediaItems(index.coerceIn(0, c.mediaItemCount), tracks.map { it.toMediaItem() })
     }
 
     private fun newQueue(openEnded: Boolean) {
         generation++
         autoplayIds.clear()
         autoplayJob?.cancel()
-        autoplaySeed = null
+        radioJob?.cancel()
+        autoplayFilled = null
+        autoplayFailedAt = 0L
         original = null
         this.openEnded = openEnded
     }
@@ -209,9 +243,13 @@ object PlayerHub {
 
     fun toggleShuffle() {
         val c = controller ?: return
+        val turnOn = !Prefs.shuffle.value
+        Prefs.shuffle.set(turnOn)
         val cur = c.currentMediaItemIndex
         val upcoming = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it) }
-        val reordered = if (original == null) {
+        // Off with no order to go back to (a queue restored after a restart): leave it as it is
+        if (!turnOn && original == null) return publish()
+        val reordered = if (turnOn) {
             original = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
             QueueRules.shuffleUpcoming(c.mediaItemCount, cur).map { c.getMediaItemAt(it) }
         } else {
@@ -249,6 +287,7 @@ object PlayerHub {
     // ------------------------------------------------------------ Sleep timer
 
     fun sleepIn(minutes: Int) {
+        if (_sleep.value?.endOfSong == true) pauseAtEnd(false)
         sleepJob?.cancel()
         val ends = System.currentTimeMillis() + minutes * 60_000L
         _sleep.value = SleepTimer(endsAtMs = ends)
@@ -259,14 +298,24 @@ object PlayerHub {
         }
     }
 
+    /** Pauses when this song ends, Repeat One included: the player does it, to the millisecond. */
     fun sleepAtEndOfSong() {
         sleepJob?.cancel()
         _sleep.value = SleepTimer(endOfSong = true)
+        pauseAtEnd(true)
     }
 
     fun cancelSleep() {
         sleepJob?.cancel()
+        if (_sleep.value?.endOfSong == true) pauseAtEnd(false)
         _sleep.value = null
+    }
+
+    private fun pauseAtEnd(on: Boolean) {
+        controller?.sendCustomCommand(
+            androidx.media3.session.SessionCommand(PlaybackService.PAUSE_AT_END, android.os.Bundle.EMPTY),
+            android.os.Bundle().apply { putBoolean(PlaybackService.PAUSE_AT_END, on) },
+        )
     }
 
     // ------------------------------------------------------------ Radio and autoplay
@@ -275,8 +324,10 @@ object PlayerHub {
     fun startRadio(track: Track) {
         playQueue(listOf(track))
         openEnded = true
+        // Autoplay must not fetch the same radio alongside and flag it as its own picks
+        autoplayFilled = track.id
         val gen = generation
-        scope.launch {
+        radioJob = scope.launch {
             val more = radioFor(track.id)
             if (gen != generation) return@launch
             val c = controller ?: return@launch
@@ -304,22 +355,29 @@ object PlayerHub {
         if (!QueueRules.shouldAutoplay(Prefs.autoplay.value, c.currentMediaItemIndex, c.mediaItemCount, repeat, openEnded)) return
         // A fresh radio of the last song every time: paging one radio mostly repeats itself
         val seed = c.getMediaItemAt(c.mediaItemCount - 1).mediaId
-        if (seed == autoplaySeed) return
-        autoplaySeed = seed
+        if (seed == autoplayFilled || autoplayJob?.isActive == true || radioJob?.isActive == true) return
+        // A failed fetch is tried again on the next chance (song change, queue end), not in a loop
+        val ended = c.playbackState == Player.STATE_ENDED
+        if (!ended && System.currentTimeMillis() - autoplayFailedAt < 10_000) return
         val gen = generation
         autoplayJob = scope.launch {
             val more = radioFor(seed)
             if (gen != generation) return@launch
             val ctl = controller ?: return@launch
             val add = QueueRules.radioAdditions(queue.map { it.id }, more)
-            if (add.isEmpty()) return@launch
+            if (add.isEmpty()) { autoplayFailedAt = System.currentTimeMillis(); return@launch }
+            autoplayFilled = seed
             add.forEach { tracks[it.id] = it; autoplayIds += it.id }
+            val before = ctl.mediaItemCount
             ctl.addMediaItems(add.map { it.toMediaItem() })
+            // The queue had already run out while the fetch was on its way: carry on
+            if (ctl.playbackState == Player.STATE_ENDED) { ctl.seekToDefaultPosition(before); ctl.play() }
             Timber.i("Autoplay: ${add.size} songs after $seed")
         }
     }
 
     private suspend fun radioFor(id: String): List<Track> = withContext(Dispatchers.IO) {
+        if (com.lyrenne.android.ui.PlaySource.offline()) return@withContext emptyList()
         YouTube.next(WatchEndpoint(videoId = id, playlistId = "RDAMVM$id")).getOrNull()?.items.orEmpty()
             .map { with(com.lyrenne.android.ui.Catalog) { it.toTrack() } }
             .filter { it.id != id }
@@ -360,7 +418,7 @@ object PlayerHub {
             queue = queue,
             queueIndex = index,
             volume = if (c.isCommandAvailable(Player.COMMAND_GET_VOLUME)) c.volume else Prefs.playerVolume.value,
-            shuffle = original != null,
+            shuffle = Prefs.shuffle.value,
             repeat = Repeat.entries[c.repeatMode.coerceIn(0, 2)],
             speed = c.playbackParameters.speed,
             autoplayStart = QueueRules.autoplayStart(queue.map { it.id }, index, autoplayIds),

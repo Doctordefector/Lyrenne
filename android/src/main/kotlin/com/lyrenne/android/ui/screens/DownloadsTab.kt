@@ -59,17 +59,21 @@ fun DownloadsTab() {
     val done by Downloads.done.collectAsState()
     val active by Downloads.active.collectAsState()
     val playing = PlayerHub.state.collectAsState().value.track?.id
-    val songs = done.values.map { it.track.toTrack() }
+    val songs = androidx.compose.runtime.remember(done) { done.values.map { it.track.toTrack() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
         if (active.isNotEmpty()) {
             item {
                 val failed = active.values.count { it.status is DownloadStatus.Failed }
+                val working = active.size - failed
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Downloading ${active.size}", Modifier.weight(1f), actionLabel = "Cancel all", onMore = { Downloads.cancelAll() })
+                    SectionTitle(
+                        if (working > 0) "Downloading $working" else "Did not download", Modifier.weight(1f),
+                        actionLabel = if (working > 0) "Cancel all" else "Clear", onMore = { Downloads.cancelAll() },
+                    )
                 }
                 if (failed > 0) {
                     Text(
-                        "$failed did not download. Retry all", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        "$failed did not download. Retry them", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = LyrenneTokens.gutter).clip(CircleShape).clickable { Downloads.retryFailed() }.padding(vertical = 6.dp),
                     )
                 }
@@ -87,7 +91,7 @@ fun DownloadsTab() {
                     "${songs.size} ${if (songs.size == 1) "song" else "songs"} · ${DownloadRules.size(done.values.sumOf { it.bytes })}",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { PlaySource.play(songs.shuffled(), 0, "Downloads") }) {
+                IconButton(onClick = { PlaySource.shuffle(songs, "Downloads") }) {
                     Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
                 }
                 Box(

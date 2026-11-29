@@ -54,6 +54,7 @@ object LyricsRepository {
     fun request(track: Track?) {
         if (track == null || track.id == _state.value.songId) return
         job?.cancel()
+        raw = null
         _state.value = LyricsState(track.id, null, loading = true)
         job = scope.launch {
             val seconds = (track.durationMs / 1000).toInt()
@@ -98,7 +99,7 @@ object LyricsRepository {
     fun setOffset(ms: Long) {
         val s = _state.value
         val id = s.songId ?: return
-        if (!s.synced) return
+        if (!s.synced || s.loading || raw == null) return
         LyricsOffsets.set(id, ms)
         val offset = LyricsOffsets.of(id)
         _state.value = s.copy(lines = raw?.let { LyricsOffsets.shift(it, offset) }, offsetMs = offset)

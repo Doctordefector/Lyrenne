@@ -58,6 +58,18 @@ object PlaySource {
         label.value = from
         PlayerHub.playQueue(queue, start)
     }
+
+    /** An album's, playlist's or Downloads' Shuffle button: shuffle on, and go. */
+    fun shuffle(queue: List<Track>, from: String) {
+        label.value = from
+        PlayerHub.playShuffled(queue)
+    }
+
+    /** No network at all: autoplay and radio do not try. */
+    fun offline(): Boolean {
+        val cm = com.lyrenne.android.LyrenneApp.instance.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        return cm.activeNetwork == null
+    }
 }
 
 object Catalog {

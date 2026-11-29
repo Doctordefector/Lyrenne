@@ -76,7 +76,28 @@ class PlaybackService : MediaSessionService() {
         // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
         player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
         com.lyrenne.android.audio.Eq.attach(player)
-        session = MediaSession.Builder(this, player).build()
+        session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
+            // One command of our own: the sleep timer's "end of song", which needs ExoPlayer's
+            // pause-at-end that a MediaController cannot reach
+            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                            .add(androidx.media3.session.SessionCommand(PAUSE_AT_END, android.os.Bundle.EMPTY)).build()
+                    )
+                    .build()
+
+            override fun onCustomCommand(
+                session: MediaSession, controller: MediaSession.ControllerInfo,
+                customCommand: androidx.media3.session.SessionCommand, args: android.os.Bundle,
+            ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> {
+                if (customCommand.customAction == PAUSE_AT_END) {
+                    player.pauseAtEndOfMediaItems = args.getBoolean(PAUSE_AT_END)
+                    return com.google.common.util.concurrent.Futures.immediateFuture(androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS))
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }).build()
         // Our lyre in the notification's corner, not Media3's generic play glyph
         setMediaNotificationProvider(
             androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build().apply {
@@ -106,6 +127,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val PAUSE_AT_END = "lyrenne.pauseAtEnd"
         fun uriFor(videoId: String): Uri = Uri.parse("lyrenne://song/$videoId")
         fun videoIdOf(uri: Uri): String? =
             if (uri.scheme == "lyrenne" && uri.host == "song") uri.lastPathSegment else null

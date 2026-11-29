@@ -30,6 +30,10 @@ object QueueRules {
     fun shuffleUpcoming(size: Int, current: Int, random: Random = Random.Default): List<Int> =
         ((current + 1).coerceAtLeast(0) until size).shuffled(random)
 
+    /** Shuffle on when a list starts: the chosen song first, the rest in random order. */
+    fun shuffleFrom(size: Int, start: Int, random: Random = Random.Default): List<Int> =
+        listOf(start) + (0 until size).filter { it != start }.shuffled(random)
+
     /**
      * Turning shuffle off: the upcoming songs go back into the order they had in [original];
      * songs added since shuffle came on (not in [original]) follow, in their present order.

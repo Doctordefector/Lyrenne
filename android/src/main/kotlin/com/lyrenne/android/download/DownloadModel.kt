@@ -29,7 +29,12 @@ data class DownloadedSong(val track: SavedTrack, val path: String, val bytes: Lo
  * still waiting, so a queue cut short by a reboot or a killed app picks up where it was.
  */
 @Serializable
-data class DownloadsFile(val done: List<DownloadedSong> = emptyList(), val queue: List<SavedTrack> = emptyList())
+data class DownloadsFile(
+    val done: List<DownloadedSong> = emptyList(),
+    val queue: List<SavedTrack> = emptyList(),
+    /** Songs that ran out of retries, kept so they do not vanish on a restart. */
+    val failed: List<SavedTrack> = emptyList(),
+)
 
 /** A song in the download queue, as the Downloads tab shows it. */
 sealed interface DownloadStatus {
@@ -102,10 +107,11 @@ object DownloadRules {
      * Where a whole collection stands: none of it downloaded, some on the way, or all of it on the
      * phone. Drives the collection page's download button.
      */
-    fun collectionState(ids: List<String>, done: Set<String>, active: Set<String>): CollectionDownload = when {
+    fun collectionState(ids: List<String>, done: Set<String>, working: Set<String>, failed: Set<String> = emptySet()): CollectionDownload = when {
         ids.isEmpty() -> CollectionDownload.None
         ids.all { it in done } -> CollectionDownload.All
-        ids.any { it in active } -> CollectionDownload.Working(ids.count { it in done }.toFloat() / ids.size)
+        ids.any { it in working } -> CollectionDownload.Working(ids.count { it in done }.toFloat() / ids.size)
+        ids.any { it in failed } -> CollectionDownload.Failed(ids.count { it in failed })
         else -> CollectionDownload.None
     }
 }
@@ -113,5 +119,7 @@ object DownloadRules {
 sealed interface CollectionDownload {
     data object None : CollectionDownload
     data class Working(val doneShare: Float) : CollectionDownload
+    /** Nothing on its way, but [count] songs ran out of retries. */
+    data class Failed(val count: Int) : CollectionDownload
     data object All : CollectionDownload
 }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -261,6 +263,9 @@ private enum class Filter(val label: String) { Songs("Songs"), Albums("Albums"),
 @Composable
 fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    // The field's own value, so text set from code (a suggestion) puts the cursor at its end
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
+    LaunchedEffect(query) { if (field.text != query) field = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length)) }
     var filter by rememberSaveable { mutableStateOf(Filter.Songs) }
     var results by remember { mutableStateOf<List<Item>?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -311,7 +316,7 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) Text("Songs, artists, lyrics you half remember", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 BasicTextField(
-                    query, { query = it },
+                    field, { field = it; query = it.text },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -331,30 +336,36 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
                 return@LazyColumn
             }
             if (r == null && status == null && recent.isNotEmpty() && query.isBlank()) {
-                item { SectionTitle("Recent", actionLabel = "Clear", onMore = { com.lyrenne.android.library.SearchHistory.clear() }) }
-                item {
-                    LazyRow(contentPadding = PaddingValues(LyrenneTokens.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recent) { q -> Pill(q, false, onLongClick = { com.lyrenne.android.library.SearchHistory.remove(q) }) { run(q) } }
-                    }
-                }
-                item {
-                    Text(
-                        "Hold a search to forget it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = LyrenneTokens.gutter),
-                    )
-                }
+                item { SectionTitle("Recent searches", Modifier.padding(top = 4.dp, bottom = 4.dp)) }
+                items(recent, key = { "recent$it" }) { q -> RecentRow(q, onPick = { run(q) }, onForget = { com.lyrenne.android.library.SearchHistory.remove(q) }) }
             }
             status?.let { item { Message(it) } }
             if (r != null) {
                 items(r) { item ->
                     when (item) {
                         is Item.Song -> com.lyrenne.android.ui.components.TrackRow(item.track, item.track.id == playing,
-                            onClick = { playSong(r, item, "Search") },
+                            onClick = { PlaySource.play(listOf(item.track), 0, "Search") },
                             trailing = item.track.durationMs.takeIf { it > 0 }?.let(::formatTime))
                         is Item.Collection -> CollectionRow(item) { onOpen(item) }
                     }
                 }
             }
+        }
+    }
+}
+
+/** A recent search: tap searches it again, the cross forgets it. */
+@Composable
+private fun RecentRow(text: String, onPick: () -> Unit, onForget: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onPick).padding(start = LyrenneTokens.gutter, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+        IconButton(onClick = onForget) {
+            Icon(Icons.Rounded.Close, "Forget this search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -521,7 +532,7 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) 
             com.lyrenne.android.ui.components.CollectionDownloadButton(songs, p?.title ?: title, stillLoading = p?.loadingMore == true)
             Spacer(Modifier.width(8.dp))
         }
-        IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.play(songs.shuffled(), 0, p?.title ?: title) }, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.shuffle(songs, p?.title ?: title) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }
         Spacer(Modifier.width(16.dp))
@@ -548,7 +559,7 @@ private fun CompactActions(p: CollectionPage) {
     Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${p.songs.size}${if (p.loadingMore) "+" else ""} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         com.lyrenne.android.ui.components.CollectionDownloadButton(p.songs, p.title, stillLoading = p.loadingMore)
-        IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.play(p.songs.shuffled(), 0, p.title) }) {
+        IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.shuffle(p.songs, p.title) }) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }
         Box(

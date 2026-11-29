@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +75,9 @@ import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Writes to the listener's YouTube account run here, so leaving a screen cannot cut one in half. */
+private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
 
 /** Opens the song menu for a track. The shell provides it, so any row anywhere can ask. */
 val LocalSongMenu = staticCompositionLocalOf<(Track) -> Unit> { {} }
@@ -191,18 +195,27 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
     var playlists by remember { mutableStateOf<List<Item.Collection>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         Catalog.libraryPlaylists()
             // Liked Music and other auto playlists cannot be added to
             .onSuccess { list -> playlists = list.filterIsInstance<Item.Collection>().filter { it.kind == Item.Kind.Playlist && it.id != "LM" && !it.id.startsWith("SE") } }
             .onFailure { error = it.message }
     }
-    fun add(id: String, title: String) = scope.launch {
-        val ok = withContext(Dispatchers.IO) {
-            YouTube.addToPlaylist(id, track.id).getOrNull()?.status?.value?.let { it in 200..299 } == true
+    // On the app's scope, not the sheet's: closing the sheet mid-request must not leave a new
+    // playlist on YouTube with the song never added. One request at a time, so a double tap
+    // cannot add the song twice.
+    fun add(id: String, title: String) {
+        if (busy) return
+        busy = true
+        writes.launch {
+            val ok = withContext(Dispatchers.IO) {
+                YouTube.addToPlaylist(id, track.id).getOrNull()?.status?.value?.let { it in 200..299 } == true
+            }
+            busy = false
+            context.say(if (ok) "Added to $title" else "YouTube did not take that. Try again in a moment.")
+            if (ok) onDismiss()
         }
-        context.say(if (ok) "Added to $title" else "YouTube did not take that. Try again in a moment.")
-        if (ok) onDismiss()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.navigationBarsPadding()) {
@@ -215,7 +228,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                 else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(list) { p ->
                         Row(
-                            Modifier.fillMaxWidth().height(LyrenneTokens.rowHeight).clickable { add(p.id, p.title) }.padding(horizontal = LyrenneTokens.gutter),
+                            Modifier.fillMaxWidth().height(LyrenneTokens.rowHeight).clickable(enabled = !busy) { add(p.id, p.title) }.padding(horizontal = LyrenneTokens.gutter),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Art(p.artUrl, Modifier.size(44.dp))
@@ -235,11 +248,14 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
             title = { Text("New playlist") },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }) },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
+                TextButton(enabled = name.isNotBlank() && !busy, onClick = {
                     naming = false
-                    scope.launch {
-                        val id = withContext(Dispatchers.IO) { runCatching { YouTube.createPlaylist(name.trim()) }.getOrNull() }
-                        if (id == null) context.say("YouTube did not create it. Try again in a moment.") else add(id, name.trim())
+                    busy = true
+                    val title = name.trim()
+                    writes.launch {
+                        val id = withContext(Dispatchers.IO) { runCatching { YouTube.createPlaylist(title) }.getOrNull() }
+                        busy = false
+                        if (id == null) context.say("YouTube did not create it. Try again in a moment.") else add(id, title)
                     }
                 }) { Text("Create") }
             },
@@ -258,8 +274,8 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
 fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifier = Modifier, stillLoading: Boolean = false) {
     val context = LocalContext.current
     val done = Downloads.done.collectAsState().value.keys
-    val active = Downloads.active.collectAsState().value.keys
-    val state = com.lyrenne.android.download.DownloadRules.collectionState(songs.map { it.id }, done, active)
+    val activeMap = Downloads.active.collectAsState().value
+    val state = com.lyrenne.android.download.DownloadRules.collectionState(songs.map { it.id }, done, Downloads.working(activeMap), Downloads.failed(activeMap))
     var ask by remember { mutableStateOf<String?>(null) }
     val ids = songs.map { it.id }
     val left = songs.count { it.id !in done }
@@ -268,6 +284,7 @@ fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifi
             when {
                 state is com.lyrenne.android.download.CollectionDownload.Working -> ask = "stop"
                 state is com.lyrenne.android.download.CollectionDownload.All -> ask = "remove"
+                state is com.lyrenne.android.download.CollectionDownload.Failed -> ask = "failed"
                 stillLoading -> context.say("Still loading the whole list, one moment")
                 left == 0 -> Unit
                 left >= CONFIRM_FROM -> ask = "download"
@@ -285,6 +302,7 @@ fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifi
                 )
                 Icon(Icons.Rounded.Stop, "Downloading. Tap to stop", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
             }
+            is com.lyrenne.android.download.CollectionDownload.Failed -> Icon(Icons.Rounded.SyncProblem, "Some did not download. Tap to retry", tint = MaterialTheme.colorScheme.error)
             else -> Icon(Icons.Rounded.Download, "Download all", tint = MaterialTheme.colorScheme.onSurface)
         }
     }
@@ -302,6 +320,13 @@ fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifi
             text = { Text("${songs.size - left} of ${songs.size} from $title are on the phone and stay there. The rest stop now.") },
             confirmButton = { TextButton(onClick = { ask = null; Downloads.cancel(ids) }) { Text("Stop") } },
             dismissButton = { TextButton(onClick = { ask = null }) { Text("Keep going") } },
+        )
+        "failed" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text("${(state as? com.lyrenne.android.download.CollectionDownload.Failed)?.count ?: 0} did not download") },
+            text = { Text("YouTube refused them or the connection dropped. Try them again, or forget about them.") },
+            confirmButton = { TextButton(onClick = { ask = null; Downloads.retry(ids) }) { Text("Retry") } },
+            dismissButton = { TextButton(onClick = { ask = null; Downloads.cancel(ids.filter { it !in done }) }) { Text("Forget them") } },
         )
         "remove" -> AlertDialog(
             onDismissRequest = { ask = null },

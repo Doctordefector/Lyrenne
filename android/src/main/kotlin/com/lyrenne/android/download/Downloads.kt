@@ -60,7 +60,21 @@ object Downloads {
         val saved = runCatching { DownloadRules.json.decodeFromString<DownloadsFile>(store.readText()) }.getOrNull() ?: DownloadsFile()
         // A file deleted behind our back (cleared storage, a file manager) is simply not downloaded
         _done.value = saved.done.filter { File(it.path).exists() }.sortedByDescending { it.addedAt }.associateBy { it.track.id }
-        _active.value = saved.queue.associate { it.id to ActiveDownload(it.toTrack(), DownloadStatus.Waiting) }
+        _active.value = saved.queue.associate { it.id to ActiveDownload(it.toTrack(), DownloadStatus.Waiting) } +
+            saved.failed.associate { it.id to ActiveDownload(it.toTrack(), DownloadStatus.Failed("Did not download")) }
+    }
+
+    /** Ids still on their way (waiting or running), without the ones that failed. */
+    fun working(active: Map<String, ActiveDownload>): Set<String> = active.filterValues { it.status !is DownloadStatus.Failed }.keys
+    fun failed(active: Map<String, ActiveDownload>): Set<String> = active.filterValues { it.status is DownloadStatus.Failed }.keys
+
+    /** Tries [ids] again. */
+    fun retry(ids: Collection<String>) {
+        synchronized(lock) {
+            _active.value = _active.value.mapValues { (id, a) -> if (id in ids && a.status is DownloadStatus.Failed) a.copy(status = DownloadStatus.Waiting) else a }
+            save()
+        }
+        pump()
     }
 
     /** The downloaded file for [id], or null. Safe from any thread (the player's loader asks). */
@@ -186,6 +200,7 @@ object Downloads {
                 }
             }
             update(track.id) { it.copy(status = DownloadStatus.Failed(lastError)) }
+            synchronized(lock) { save() }
         } finally {
             synchronized(lock) { jobs.remove(track.id) }
             pump()
@@ -260,6 +275,7 @@ object Downloads {
         val file = DownloadsFile(
             done = _done.value.values.toList(),
             queue = _active.value.values.filter { it.status !is DownloadStatus.Failed }.map { SavedTrack.of(it.track) },
+            failed = _active.value.values.filter { it.status is DownloadStatus.Failed }.map { SavedTrack.of(it.track) },
         )
         runCatching {
             val tmp = File(store.parentFile, "downloads.json.tmp")

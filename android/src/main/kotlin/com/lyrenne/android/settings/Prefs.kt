@@ -75,6 +75,8 @@ object Prefs {
     val playerVolume = Pref("playerVolume", 1f)
     /** Media3 repeat mode: 0 off, 1 one, 2 all. Kept across restarts, like the desktop. */
     val repeatMode = Pref("repeatMode", 0)
+    /** Shuffle as a mode, like repeat: a list started with it on plays shuffled. */
+    val shuffle = Pref("shuffle", false)
     val playbackSpeed = Pref("playbackSpeed", 1f)
     /**
      * Queue similar songs when the queue runs out. On by default (desktop issue #12: a song played
@@ -109,4 +111,8 @@ object Prefs {
     val searchHistory = Pref("searchHistory", "")
     /** Do not record searches. */
     val pauseSearchHistory = Pref("pauseSearchHistory", false)
+
+    // Likes
+    /** When the phone last read the whole of Liked Music (epoch ms as text). */
+    val likesSyncedAt = Pref("likesSyncedAt", "0")
 }

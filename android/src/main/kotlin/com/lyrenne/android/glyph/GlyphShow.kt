@@ -82,6 +82,8 @@ object GlyphShow {
     private fun follow(context: Context) {
         scope.launch {
             PlayerHub.state.distinctUntilChangedBy { it.track?.id }.collect { now ->
+                // The vocal zone follows the lyrics, so they are fetched even with no screen open
+                if (lights?.stripZones ?: 0 > 0) com.lyrenne.android.lyrics.LyricsRepository.request(now.track)
                 val size = lights?.matrixSize?.takeIf { it > 0 }
                 art = if (size == null) null else now.track?.artUrl?.let { loadMatrixArt(context, it, size) }
             }
@@ -109,7 +111,12 @@ object GlyphShow {
                 val heard = AudioTap.audibleNowMs()
                 val frame = AudioTap.audibleSince(heardUpTo, heard)
                 heardUpTo = heard
-                l.showStrip(k.step(frame, System.nanoTime() / 1_000_000))
+                val position = smoothPosition(now)
+                val lyrics = com.lyrenne.android.lyrics.LyricsRepository.state.value
+                val hint = if (lyrics.songId == now.track?.id && lyrics.synced && !lyrics.lines.isNullOrEmpty())
+                    LyricCues.hint(lyrics.lines!!, position, lastLyricPosition) else LyricHint.Unknown
+                lastLyricPosition = position
+                l.showStrip(k.step(frame, System.nanoTime() / 1_000_000, hint))
             }
             if (l.matrixSize > 0 && !toyOwnsMatrix) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
             delay(FRAME_MS)
@@ -118,6 +125,19 @@ object GlyphShow {
 
     private var keys: GlyphKeys? = null
     private var keysTrack: String? = null
+    private var lastLyricPosition = 0L
+    private var reportedPosition = -1L
+    private var reportedAt = 0L
+
+    /**
+     * The playback position between PlayerHub's 5 Hz reports, so word flashes land on the word.
+     * The player's position is what is audible, so lyrics need no latency correction.
+     */
+    private fun smoothPosition(now: com.lyrenne.android.playback.NowPlaying): Long {
+        val t = System.nanoTime() / 1_000_000
+        if (now.positionMs != reportedPosition) { reportedPosition = now.positionMs; reportedAt = t }
+        return if (now.isPlaying) reportedPosition + ((t - reportedAt) * now.speed).toLong().coerceAtMost(1000) else reportedPosition
+    }
 
     /** Cover art pulsing with the bass, inside a progress ring traced around the edge. */
     fun matrixFrame(size: Int, levels: Levels, now: NowPlaying, art: IntArray?, t: Float): IntArray {

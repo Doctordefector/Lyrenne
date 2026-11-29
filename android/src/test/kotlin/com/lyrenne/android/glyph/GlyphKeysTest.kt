@@ -18,13 +18,14 @@ class GlyphKeysTest {
 
     private fun music(
         lowFlux: Float = 1.5f, highFlux: Float = 1.2f, vocalDb: Float = -8f, loudDb: Float = -12f, lowDb: Float = -20f,
-        voiceFlux: Float = 1.0f, voiceDb: Float = -30f, airFlux: Float = 1.0f,
+        // voiceFlux between words sits near 0.1 on real songs (GlyphEval): 0.2 with jitter here
+        voiceFlux: Float = 0.2f, voiceDb: Float = -30f, airFlux: Float = 1.0f,
     ) = SpectralFrame(
         lowFlux = lowFlux + rnd.nextGaussian().toFloat() * 0.4f,
         highFlux = highFlux + rnd.nextGaussian().toFloat() * 0.4f,
         lowDb = lowDb, highDb = -22f,
         vocalDb = vocalDb + rnd.nextGaussian().toFloat() * 0.8f,
-        voiceFlux = (voiceFlux + rnd.nextGaussian().toFloat() * 0.4f).coerceAtLeast(0f),
+        voiceFlux = (voiceFlux + rnd.nextGaussian().toFloat() * 0.15f).coerceAtLeast(0f),
         voiceDb = voiceDb + rnd.nextGaussian().toFloat() * 0.5f,
         airFlux = (airFlux + rnd.nextGaussian().toFloat() * 0.4f).coerceAtLeast(0f),
         loudDb = loudDb,
@@ -175,6 +176,7 @@ class GlyphKeysTest {
     @Test
     fun aSteadyCentredInstrumentNeverLightsTheVocalZone() {
         // A centred organ or pad filling the voice band for 15 s: loud and centred, but no syllables
+        // (its tonal peaks hold still, so their flux stays at the floor)
         val frames = List(at(15000)) { music(vocalDb = 3f, voiceDb = -14f) }
         assertTrue(run(frames).none { it.voice })
     }
@@ -185,8 +187,8 @@ class GlyphKeysTest {
         // analyzer they raise voiceFlux no higher than the bed under them (SpectrumTest)
         val frames = List(at(8000)) { i ->
             when {
-                i % at(500) == 0 -> music(lowFlux = 11f, lowDb = -10f, voiceFlux = 1.6f)
-                i % at(500) == at(250) -> music(highFlux = 9f, airFlux = 9f, voiceFlux = 1.6f)
+                i % at(500) == 0 -> music(lowFlux = 11f, lowDb = -10f, voiceFlux = 0.4f)
+                i % at(500) == at(250) -> music(highFlux = 9f, airFlux = 9f, voiceFlux = 0.4f)
                 else -> music()
             }
         }

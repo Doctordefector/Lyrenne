@@ -12,7 +12,9 @@ import kotlin.math.sqrt
  *
  * - **Kick zone**: low punches (kick, 808, bass stabs), found by spectral flux in 40 to 150 Hz.
  * - **Hit zone**: snare, clap and hat transients, flux in 1.5 to 12 kHz.
- * - **Vocal zone**: pulses with the words. Each sung syllable is a sudden rise in the centre of
+ * - **Vocal zone**: pulses with the words. With synced lyrics it follows them ([LyricCues]): a
+ *   flash on every word (word-timed lyrics) or on the syllables inside each sung line, dark
+ *   between lines. Without lyrics, each sung syllable is a sudden rise in the centre of
  *   the stereo image in the voice band's harmonic peaks, which drums do not make ([SyllableDetector]); a
  *   sung note holds it while it rings, and it goes dark in the gaps and whenever nobody sings.
  *
@@ -27,13 +29,13 @@ import kotlin.math.sqrt
  *
  * Pure: frames and a clock come in, brightness per segment comes out, so it is unit tested.
  */
-class GlyphKeys(private val zones: Int) {
+class GlyphKeys(private val zones: Int, voiceTuning: VoiceTuning = VoiceTuning()) {
     /** Segment indexes of the kick, hit and vocal zones on this phone, from its zone count. */
     val keys: Zones = zonesFor(zones)
 
     private val low = OnsetDetector(k = 2.5f, minFlux = 4f, refractoryMs = 220)
     private val high = OnsetDetector(k = 3.0f, minFlux = 3f, refractoryMs = 160)
-    private val voice = SyllableDetector()
+    private val voice = SyllableDetector(voiceTuning)
 
     private var loudPeak = START_PEAK_DB
     private var lastMs = Long.MIN_VALUE
@@ -57,7 +59,7 @@ class GlyphKeys(private val zones: Int) {
      * One light frame. [frame] is everything heard since the previous call (null when nothing
      * played); [nowMs] is any monotonic clock. Returns 0..4095 per segment.
      */
-    fun step(frame: SpectralFrame?, nowMs: Long): IntArray {
+    fun step(frame: SpectralFrame?, nowMs: Long, lyrics: LyricHint = LyricHint.Unknown): IntArray {
         val dt = if (lastMs == Long.MIN_VALUE) 0L else (nowMs - lastMs).coerceIn(0, 1000)
         lastMs = nowMs
         val f = frame ?: SpectralFrame()
@@ -97,7 +99,7 @@ class GlyphKeys(private val zones: Int) {
         }
 
         prevLowDb = f.lowDb
-        val voiceLevel = voice.step(if (frame != null) f else null, nowMs, f.loudDb >= max(ABSOLUTE_GATE_DB, loudPeak - VOICE_GATE_DB))
+        val voiceLevel = voice.step(if (frame != null) f else null, nowMs, f.loudDb >= max(ABSOLUTE_GATE_DB, loudPeak - VOICE_GATE_DB), lyrics)
 
         val out = IntArray(zones)
         if (beat != NONE) {
@@ -172,7 +174,7 @@ class GlyphKeys(private val zones: Int) {
  * [refractoryMs]. Returns how far above the recent spread the hit was (0 when it is not one), so
  * two bands striking together can be ranked.
  */
-class OnsetDetector(private val k: Float, private val minFlux: Float, private val refractoryMs: Long) {
+class OnsetDetector(private val k: Float, private val minFlux: Float, private val refractoryMs: Long, private val ratio: Float = RATIO) {
     private val history = FloatArray(45)
     private var count = 0
     private var head = 0
@@ -193,7 +195,7 @@ class OnsetDetector(private val k: Float, private val minFlux: Float, private va
         head = (head + 1) % history.size
         if (count < history.size) count++
 
-        val threshold = max(max(mean + k * spread, mean * RATIO), minFlux)
+        val threshold = max(max(mean + k * spread, mean * ratio), minFlux)
         if (!gateOpen || flux < threshold || nowMs - last < refractoryMs) return 0f
         last = nowMs
         return (flux - mean) / max(spread, 0.5f)
@@ -205,48 +207,85 @@ class OnsetDetector(private val k: Float, private val minFlux: Float, private va
 /**
  * The vocal zone, syllable by syllable. A syllable is a jump in [SpectralFrame.voiceFlux]: the
  * harmonic peaks of the centre voice band rising together. Drums lift that band as noise, not as
- * peaks, so they barely register (measured on synthetic kicks and hats: no more than the noise
- * bed under them). A struck syllable lights the zone at once; it stays lit
- * while the note it started keeps ringing near the level it was struck at (a held word), and fades
- * in about 100 ms when it stops, so the light follows the words instead of sitting on.
+ * peaks, so they barely register. A struck syllable lights the zone at once; it stays lit while
+ * the note it started keeps ringing near the level it was struck at (a held word), and fades in
+ * about 100 ms when it stops, so the light follows the words instead of sitting on.
+ *
+ * Synced lyrics take precedence ([LyricHint]): between lines the zone stays dark whatever the
+ * audio does; word-timed lyrics flash it on each word and hold it through the word; inside a
+ * line-timed line the audio finds the syllables. Scored on real songs against UVR vocal stems
+ * (GlyphEval, 2026-11-29): in clean mixes 88 to 96% of flashes land on a real vocal onset; in a
+ * dense pop mix or over an accordion only about a third do, because synths and accordions fill
+ * the same centred harmonics a voice does. The thresholds favour fewer flashes over random ones,
+ * and word-timed lyrics are what make those songs right.
  *
  * Holding needs the syllable to have lifted the voice band. Without that rule a centred pad or
  * organ under a stray transient would hold the light for as long as it played.
  */
-class SyllableDetector {
-    private val onsets = OnsetDetector(k = 1.8f, minFlux = 2.5f, refractoryMs = 110)
+/** The vocal zone's onset thresholds; tuned on real songs with GlyphEval. */
+data class VoiceTuning(
+    val strictK: Float = 2.2f, val strictMin: Float = 1.0f, val strictRatio: Float = 2.0f,
+    val lineK: Float = 2.2f, val lineMin: Float = 1.0f, val lineRatio: Float = 2.0f,
+)
+
+class SyllableDetector(t: VoiceTuning = VoiceTuning()) {
+    // Without lyrics: only clear syllables. Inside a line the lyrics say is sung: a lower bar
+    private val strict = OnsetDetector(k = t.strictK, minFlux = t.strictMin, refractoryMs = 110, ratio = t.strictRatio)
+    private val relaxed = OnsetDetector(k = t.lineK, minFlux = t.lineMin, refractoryMs = 110, ratio = t.lineRatio)
     private var level = 0f
     private var struckAt = 0L
     private var struckDb = SILENT_DB
     private var canHold = false
+    private var wordTimed = false
     private var prevVoiceDb = SILENT_DB
 
-    fun clear() { onsets.clear(); level = 0f; canHold = false; prevVoiceDb = SILENT_DB }
+    fun clear() { strict.clear(); relaxed.clear(); level = 0f; canHold = false; prevVoiceDb = SILENT_DB }
 
     /** Brightness 0..1. [f] null means nothing played; [gateOpen] is the song's loudness gate. */
-    fun step(f: SpectralFrame?, nowMs: Long, gateOpen: Boolean): Float {
+    fun step(f: SpectralFrame?, nowMs: Long, gateOpen: Boolean, lyrics: LyricHint = LyricHint.Unknown): Float {
         if (f == null) {
             level *= RELEASE
             prevVoiceDb = SILENT_DB
             return settle()
         }
         val present = f.vocalDb >= MIN_VOCAL_DB
-        val hit = onsets.offer(f.voiceFlux, nowMs, gateOpen && present)
-        if (hit > 0f) {
-            level = 1f
-            struckAt = nowMs
-            struckDb = f.voiceDb
-            canHold = f.voiceDb >= prevVoiceDb + LIFT_DB
-        } else if (level > 0f) {
-            val held = nowMs - struckAt
-            level = when {
-                held < FLASH_MS -> 1f
-                canHold && held < HOLD_MAX_MS && f.voiceDb >= struckDb - HOLD_DROP_DB -> HOLD_LEVEL
-                else -> level * RELEASE
+        // Both detectors hear every frame, so their recent history is ready whichever is asked
+        val strictHit = strict.offer(f.voiceFlux, nowMs, gateOpen && present && lyrics == LyricHint.Unknown)
+        val inLine = lyrics is LyricHint.Singing && lyrics.inWord == null
+        val relaxedHit = relaxed.offer(f.voiceFlux, nowMs, gateOpen && inLine)
+        when {
+            lyrics == LyricHint.Instrumental -> level *= RELEASE
+            lyrics is LyricHint.Singing && lyrics.inWord != null -> {
+                // Word-timed lyrics: the words themselves drive it
+                if (lyrics.wordStart) strike(nowMs, f, hold = true, timed = true)
+                else level = when {
+                    nowMs - struckAt < FLASH_MS -> 1f
+                    lyrics.inWord -> HOLD_LEVEL
+                    else -> level * RELEASE
+                }
+            }
+            // A line's own start is not flashed: line stamps are too loose to land on the word
+            strictHit > 0f || relaxedHit > 0f ->
+                strike(nowMs, f, hold = f.voiceDb >= prevVoiceDb + LIFT_DB, timed = false)
+            level > 0f -> {
+                val held = nowMs - struckAt
+                level = when {
+                    held < FLASH_MS -> 1f
+                    canHold && held < HOLD_MAX_MS && f.voiceDb >= struckDb - HOLD_DROP_DB -> HOLD_LEVEL
+                    else -> level * RELEASE
+                }
             }
         }
         prevVoiceDb = f.voiceDb
         return settle()
+    }
+
+    private fun strike(nowMs: Long, f: SpectralFrame, hold: Boolean, timed: Boolean) {
+        level = 1f
+        struckAt = nowMs
+        struckDb = f.voiceDb
+        canHold = hold
+        wordTimed = timed
     }
 
     private fun settle(): Float {

@@ -48,11 +48,19 @@ object PlayerHub {
     private var controller: MediaController? = null
     private val tracks = mutableMapOf<String, Track>()
 
+    private var connecting = false
+
+    /** Main thread. Safe to call from every surface: the first call connects, the rest wait on it. */
     fun connect(context: Context) {
-        if (controller != null) return
+        // The controller arrives asynchronously, and the activity, the tile, the Glyph Toy and the
+        // service's own lyric surfaces may all ask within that window: one controller, not several
+        if (controller != null || connecting) return
+        connecting = true
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         scope.launch {
-            val c = MediaController.Builder(context, token).buildAsync().await()
+            val c = runCatching { MediaController.Builder(context, token).buildAsync().await() }
+                .also { connecting = false }
+                .getOrNull() ?: return@launch
             controller = c
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = publish()

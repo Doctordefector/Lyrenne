@@ -2,6 +2,8 @@
 // (innertube, lrclib, kugou, betterlyrics) and Lyrenne's own platform-free desktop code, never
 // upstream's `app/`. See android/README.md for the plan and the hardware features.
 
+import java.net.URI
+
 plugins {
     id("com.android.application")
     alias(libs.plugins.compose.compiler)
@@ -30,10 +32,13 @@ val glyphSdkUrl = "https://raw.githubusercontent.com/Nothing-Developer-Programme
     "Glyph-Developer-Kit/main/sdk/glyph-matrix-sdk-2.0.aar"
 tasks.register("fetchGlyphSdk") {
     val target = glyphSdk
+    val url = glyphSdkUrl
     outputs.file(target)
     doLast {
         target.parentFile.mkdirs()
-        uri(glyphSdkUrl).toURL().openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+        // URI rather than the script's uri(): the configuration cache cannot keep a reference to
+        // the build script object (and bare `java.net` resolves to Gradle's java extension)
+        URI(url).toURL().openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
         println("Glyph SDK: ${target.length()} bytes")
     }
 }
@@ -86,6 +91,21 @@ android {
     }
 }
 
+// The Glyph Toy (src/nothing) is a <service> the system binds by class name, so its manifest
+// entry must exist only when its class does. A manifest placeholder could disable the entry, but
+// it would still name a class that is missing from a no-AAR build, which lint reports as an
+// error. Instead the entry lives in its own src/nothing/AndroidManifest.xml and is merged in,
+// with the toy's preview drawable, only when the SDK is present: a build without the AAR has no
+// trace of the toy, and the Glyph Button carousel never offers a toy that cannot draw.
+androidComponents {
+    onVariants { variant ->
+        if (glyphSdk.exists()) {
+            variant.sources.manifests.addStaticManifestFile("src/nothing/AndroidManifest.xml")
+            variant.sources.res?.addStaticSourceDirectory("src/nothing/res")
+        }
+    }
+}
+
 kotlin {
     jvmToolchain(21)
 }
@@ -105,6 +125,8 @@ dependencies {
     implementation(libs.activity)
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.window:window:1.5.0")
+    // 1.17 brings NotificationCompat.setRequestPromotedOngoing (Android 16 Live Updates)
+    implementation("androidx.core:core-ktx:1.17.0")
 
     // Playback
     implementation(libs.media3)
@@ -130,6 +152,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 
     if (glyphSdk.exists()) implementation(files(glyphSdk))
+    // Lyricon: status-bar lyrics on rooted phones (LSPosed). Apache-2.0, ~80 KB, talks to the
+    // module in SystemUI over a binder and does nothing where it is not installed. 0.1.70 is the
+    // version its docs pin and the last one built against Kotlin 2.3 (0.1.85 wants 2.4).
+    implementation("io.github.proify.lyricon:provider:0.1.70")
 
     coreLibraryDesugaring(libs.desugaring)
     testImplementation(libs.junit)

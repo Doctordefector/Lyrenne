@@ -35,6 +35,11 @@ configure exactly as before.
 | **No audio focus on dual-screen handhelds**, so the game's sound keeps playing | `PlaybackService` |
 | **Glyph light show**: strips pulse with bass and fill with song progress; Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/`, `src/nothing/` |
 | **Audio tap**: our own decoded PCM through a TeeAudioProcessor, three bands plus beat, latency compensated. No microphone permission | `audio/AudioTap.kt` |
+| **Glyph Toy** (Phone (3), Phone (4a) Pro): "Lyrenne" in the Glyph Button carousel, cover pulsing in a progress ring, long-press for next, a still note and ring on the always-on display. Its manifest entry is merged only when the SDK is present | `glyph/GlyphToy.kt`, `src/nothing/` |
+| **Live lyrics** (Android 16, opt-in `liveLyrics`): the sung line as a promoted ongoing notification, reposted only when the line changes | `surfaces/LiveLyrics.kt` |
+| **Status-bar lyrics on rooted phones** (opt-in `statusBarLyrics`): the song with word timing to Lyricon's provider SDK | `surfaces/StatusBarLyrics.kt` |
+| **Quick Settings tile**: play/pause, song as subtitle, long-press opens Lyrenne | `surfaces/PlaybackTileService.kt` |
+| **Foldable posture** (not wired into screens yet): Flat, Tabletop, Book from Jetpack WindowManager | `hardware/Posture.kt` |
 
 Verified on an Android 15 emulator with a simulated 1240x1080 second display (the Thor's bottom
 screen size, `adb shell settings put global overlay_display_devices "1240x1080/240"`): search,

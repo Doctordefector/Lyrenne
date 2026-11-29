@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the app only when the Glyph SDK has been fetched (see androidComponents in
+     build.gradle.kts), because the service class below only exists then. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- "Lyrenne" in the Glyph Button toy carousel of the Phone (3) and Phone (4a) Pro.
+             Exported because Nothing's Glyph service binds it; the intent filter is what makes
+             the system list it. -->
+        <service
+            android:name="com.lyrenne.android.glyph.LyrenneGlyphToyService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.nothing.glyph.TOY" />
+            </intent-filter>
+            <meta-data
+                android:name="com.nothing.glyph.toy.name"
+                android:value="Lyrenne" />
+            <meta-data
+                android:name="com.nothing.glyph.toy.image"
+                android:resource="@drawable/glyph_toy_preview" />
+            <meta-data
+                android:name="com.nothing.glyph.toy.summary"
+                android:value="Cover art pulsing with the beat inside a progress ring. Long-press for the next song." />
+            <meta-data
+                android:name="com.nothing.glyph.toy.longpress"
+                android:value="1" />
+            <meta-data
+                android:name="com.nothing.glyph.toy.aod_support"
+                android:value="1" />
+        </service>
+    </application>
+</manifest>

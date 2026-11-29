@@ -71,12 +71,14 @@ class PlaybackService : MediaSessionService() {
             .build()
         session = MediaSession.Builder(this, player).build()
         if (DeviceProfile.current.value.isNothing && com.lyrenne.android.settings.Prefs.glyphShow.value) GlyphShow.start(this)
+        com.lyrenne.android.surfaces.SystemSurfaces.start(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
         GlyphShow.stop()
+        com.lyrenne.android.surfaces.SystemSurfaces.stop(this)
         session?.run {
             player.release()
             release()

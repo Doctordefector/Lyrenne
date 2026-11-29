@@ -54,6 +54,12 @@ object GlyphShow {
     private var loop: Job? = null
     @Volatile private var art: IntArray? = null
 
+    /**
+     * True while the Lyrenne Glyph Toy is on the matrix. A toy outranks the app matrix anyway, so
+     * the show stops drawing there rather than render frames nobody sees.
+     */
+    @Volatile var toyOwnsMatrix = false
+
     fun start(context: Context) {
         if (lights != null || android.os.Build.VERSION.SDK_INT < 33) return
         val impl = runCatching {
@@ -75,7 +81,8 @@ object GlyphShow {
     private fun follow(context: Context) {
         scope.launch {
             PlayerHub.state.distinctUntilChangedBy { it.track?.id }.collect { now ->
-                art = now.track?.artUrl?.let { loadArt(context, it) }
+                val size = lights?.matrixSize?.takeIf { it > 0 }
+                art = if (size == null) null else now.track?.artUrl?.let { loadMatrixArt(context, it, size) }
             }
         }
         scope.launch {
@@ -94,7 +101,7 @@ object GlyphShow {
             val levels = AudioTap.audible()
             val t = (System.nanoTime() - start) / 1e9f
             if (l.stripZones > 0) l.showStrip(stripFrame(l.stripZones, levels, now))
-            if (l.matrixSize > 0) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
+            if (l.matrixSize > 0 && !toyOwnsMatrix) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
             delay(FRAME_MS)
         }
     }
@@ -133,8 +140,8 @@ object GlyphShow {
         }
     }
 
-    private suspend fun loadArt(context: Context, url: String): IntArray? {
-        val size = lights?.matrixSize?.takeIf { it > 0 } ?: return null
+    /** The cover at [url] as size x size LED brightness (0..255), contrast stretched. */
+    suspend fun loadMatrixArt(context: Context, url: String, size: Int): IntArray? {
         return runCatching {
             val loader = coil3.SingletonImageLoader.get(context)
             val result = loader.execute(coil3.request.ImageRequest.Builder(context).data(url).build())

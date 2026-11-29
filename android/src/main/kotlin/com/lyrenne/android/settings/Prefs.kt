@@ -56,4 +56,10 @@ object Prefs {
 
     // Lights
     val glyphShow = Pref("glyphShow", true)
+
+    // System surfaces
+    /** The sung line as an Android 16 Live Update (lock screen, status bar chip). */
+    val liveLyrics = Pref("liveLyrics", false)
+    /** The sung line to Lyricon, the LSPosed status-bar lyrics module, on rooted phones. */
+    val statusBarLyrics = Pref("statusBarLyrics", false)
 }

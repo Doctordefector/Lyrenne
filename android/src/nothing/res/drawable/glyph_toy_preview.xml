@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Preview of the Lyrenne Glyph Toy in the Glyph Button carousel: a progress ring two thirds
+     round with a note inside, what the toy shows on the always-on display. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M32,4A28,28 0,0 1,56.25 46"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M56.25,46A28,28 0,0 1,32 60A28,28 0,0 1,32 4"
+        android:strokeWidth="5"
+        android:strokeColor="#40FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32,18v16.1A6,6 0,1 0,35 39.3V24h6v-6h-9z" />
+</vector>

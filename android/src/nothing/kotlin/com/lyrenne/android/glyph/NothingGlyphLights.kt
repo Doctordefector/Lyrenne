@@ -12,11 +12,13 @@ import timber.log.Timber
  * Nothing's Glyph Developer Kit behind [GlyphLights]. Strips go through `setFrameColors` (one
  * level per zone, our own frame loop; the SDK's animate/toggle are unreliable), the Phone (3) and
  * (4a) Pro matrix through `setAppMatrixFrame`, which a normal app may use (a Glyph Toy outranks it
- * while the user has one selected). Found by name from [GlyphShow].
+ * while the user has one selected). The matrix connection is shared with the Glyph Toy through
+ * [MatrixLink]. Found by name from [GlyphShow].
  */
 class NothingGlyphLights(private val context: Context) : GlyphLights {
     private var strip: GlyphManager? = null
     private var matrix: GlyphMatrixManager? = null
+    private var matrixAcquired = false
     private var sessionOpen = false
     private var matrixShown = false
 
@@ -30,11 +32,7 @@ class NothingGlyphLights(private val context: Context) : GlyphLights {
         Common.is25131() -> Glyph.DEVICE_25131 to 4
         else -> null
     }
-    private val matrixDevice: String? = when {
-        Common.is23112() -> Glyph.DEVICE_23112
-        Common.is25111p() -> Glyph.DEVICE_25111p
-        else -> null
-    }
+    private val matrixDevice: String? = MatrixLink.device
 
     override val stripZones get() = stripDevice?.second ?: 0
     override val matrixSize get() = if (matrixDevice != null) Common.getDeviceMatrixLength() else 0
@@ -52,16 +50,12 @@ class NothingGlyphLights(private val context: Context) : GlyphLights {
                 override fun onServiceDisconnected(name: ComponentName) { strip = null }
             })
         }
-        matrixDevice?.let { device ->
-            val gmm = GlyphMatrixManager.getInstance(context)
-            gmm.init(object : GlyphMatrixManager.Callback {
-                override fun onServiceConnected(name: ComponentName) {
-                    gmm.register(device)
-                    matrix = gmm
-                    onReady()
-                }
-                override fun onServiceDisconnected(name: ComponentName) { matrix = null }
-            })
+        if (matrixDevice != null) {
+            matrixAcquired = true
+            MatrixLink.acquire(context) { gmm ->
+                matrix = gmm
+                onReady()
+            }
         }
         return true
     }
@@ -99,7 +93,8 @@ class NothingGlyphLights(private val context: Context) : GlyphLights {
 
     override fun disconnect() {
         runCatching { strip?.unInit() }
-        runCatching { matrix?.unInit() }
+        if (matrixAcquired) MatrixLink.release()
+        matrixAcquired = false
         strip = null
         matrix = null
     }

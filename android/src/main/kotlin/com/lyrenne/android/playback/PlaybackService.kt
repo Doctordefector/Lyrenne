@@ -77,6 +77,7 @@ class PlaybackService : MediaSessionService() {
         // From the service, not an activity, so the deck reaches the other screen even when the
         // main UI was never opened (playback resumed from the notification or a headset)
         DeckPresenter.start(this)
+        com.lyrenne.android.surfaces.SystemSurfaces.start(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -84,6 +85,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         DeckPresenter.stop()
         GlyphShow.stop()
+        com.lyrenne.android.surfaces.SystemSurfaces.stop(this)
         session?.run {
             player.release()
             release()

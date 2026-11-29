@@ -72,4 +72,10 @@ object Prefs {
     // Playback
     /** Lyrenne's own volume, 0..1, on top of the system's (and the Thor's bottom-screen gain). */
     val playerVolume = Pref("playerVolume", 1f)
+
+    // System surfaces
+    /** The sung line as an Android 16 Live Update (lock screen, status bar chip). */
+    val liveLyrics = Pref("liveLyrics", false)
+    /** The sung line to Lyricon, the LSPosed status-bar lyrics module, on rooted phones. */
+    val statusBarLyrics = Pref("statusBarLyrics", false)
 }

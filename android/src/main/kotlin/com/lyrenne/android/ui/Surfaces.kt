@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -90,6 +91,9 @@ fun NowPlayingCard(now: NowPlaying, artSize: Dp, modifier: Modifier = Modifier) 
 fun Transport(now: NowPlaying, modifier: Modifier = Modifier, big: Boolean = false) {
     val size = if (big) 64.dp else 52.dp
     Column(modifier) {
+        now.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
+        }
         if (now.durationMs > 0) {
             LinearProgressIndicator(
                 progress = { (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) },
@@ -136,7 +140,10 @@ fun LyricsView(now: NowPlaying, modifier: Modifier = Modifier, textSize: TextUni
     LaunchedEffect(current) {
         if (current >= 0) list.animateScrollToItem(current, scrollOffset = -list.layoutInfo.viewportSize.height / 3)
     }
-    LazyColumn(modifier, state = list, contentPadding = PaddingValues(vertical = 120.dp)) {
+    // Padding a third of the height lets the first and last lines reach the reading position,
+    // in a 140 dp strip as well as on a full screen
+    BoxWithConstraints(modifier) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = maxHeight / 3)) {
         itemsIndexed(lines) { i, line ->
             val color by animateColorAsState(
                 when {
@@ -157,6 +164,7 @@ fun LyricsView(now: NowPlaying, modifier: Modifier = Modifier, textSize: TextUni
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
+    }
     }
 }
 

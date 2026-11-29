@@ -32,6 +32,8 @@ data class NowPlaying(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    /** Why the current song is not playing, in words a listener can act on. */
+    val error: String? = null,
 )
 
 /**
@@ -84,6 +86,16 @@ object PlayerHub {
             isPlaying = c.isPlaying,
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.takeIf { it > 0 } ?: id?.let { tracks[it]?.durationMs } ?: 0,
+            error = c.playerError?.let { e ->
+                // Signed out, YouTube's CDN refuses most streams (HTTP 403) from many networks. The
+                // controller gets the error over a binder, so the code survives and the cause may not
+                if (e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                ) {
+                    if (com.metrolist.innertube.YouTube.cookie == null) "YouTube refused this song signed out. Sign in to play it."
+                    else "YouTube refused this song. Try again in a moment."
+                } else "Could not play this song (${e.errorCodeName})"
+            },
         )
     }
 

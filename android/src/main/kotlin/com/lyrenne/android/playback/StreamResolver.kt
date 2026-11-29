@@ -11,6 +11,9 @@ import timber.log.Timber
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** A playable URL and the User-Agent of the client that issued it, which the CDN expects back. */
+data class ResolvedStream(val url: String, val userAgent: String)
+
 /**
  * videoId to a playable audio URL. The same approach as the desktop's getStreamUrl: walk
  * innertube's client chain, skip clients that need a PoToken or a login we lack, deobfuscate the
@@ -21,8 +24,8 @@ object StreamResolver {
     private val strategy = ContentAwareFallbackStrategy()
     private const val TARGET_BITRATE = 256_000
 
-    suspend fun resolve(videoId: String): String? = withContext(Dispatchers.IO) {
-        var unchecked: String? = null
+    suspend fun resolve(videoId: String): ResolvedStream? = withContext(Dispatchers.IO) {
+        var unchecked: ResolvedStream? = null
         for (client in strategy.resolveClients(ContentHints()) + YouTubeClient.WEB_CREATOR) {
             if (client.requirePoToken) continue
             if (client.loginRequired && YouTube.cookie == null) continue
@@ -38,11 +41,13 @@ object StreamResolver {
                 val audio = response.streamingData?.adaptiveFormats?.filter { it.isAudio }.orEmpty()
                 val format = audio.minByOrNull { kotlin.math.abs(it.bitrate - TARGET_BITRATE) } ?: continue
                 val url = NewPipeUtils.getStreamUrl(format, videoId).getOrNull() ?: continue
-                if (status(url) in 200..299) {
+                val stream = ResolvedStream(url, client.userAgent)
+                if (status(stream) in 200..299) {
                     Timber.i("Stream $videoId via ${client.clientName}")
-                    return@withContext url
+                    return@withContext stream
                 }
-                if (unchecked == null) unchecked = url
+                Timber.i("Stream $videoId: ${client.clientName} stream refused")
+                if (unchecked == null) unchecked = stream
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -52,9 +57,10 @@ object StreamResolver {
         unchecked
     }
 
-    private fun status(url: String): Int? = try {
-        (URL(url).openConnection() as HttpURLConnection).run {
+    private fun status(stream: ResolvedStream): Int? = try {
+        (URL(stream.url).openConnection() as HttpURLConnection).run {
             setRequestProperty("Range", "bytes=0-0")
+            setRequestProperty("User-Agent", stream.userAgent)
             connectTimeout = 5000
             readTimeout = 5000
             responseCode.also { disconnect() }

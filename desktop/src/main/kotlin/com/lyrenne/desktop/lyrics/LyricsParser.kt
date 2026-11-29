@@ -42,11 +42,13 @@ data class LyricLine(
  */
 object LyricsParser {
 
-    private val LEADING_TIMESTAMPS = Regex("""^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?])+""")
-    private val TIMESTAMP = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
-    private val ID_TAG = Regex("""^\[([a-zA-Z#]+):(.*)]$""")
+    private val LEADING_TIMESTAMPS = Regex("""^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+""")
+    private val TIMESTAMP = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]""")
+    private val ID_TAG = Regex("""^\[([a-zA-Z#]+):(.*)\]$""")
     private val INLINE_WORD_TIME = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
-    private val AGENT = Regex("""\{agent:[^}]*}""")
+    // `]` and `}` are escaped although Java does not need it: Android's ICU regex engine refuses a
+    // bare `}`, and the Android app shares this file.
+    private val AGENT = Regex("""\{agent:[^}]*\}""")
     private const val BG_MARKER = "{bg}"
 
     /**

@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private val resolved = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val resolved = ConcurrentHashMap<String, Pair<ResolvedStream, Long>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -41,10 +41,11 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(upstream) { spec ->
             val id = videoIdOf(spec.uri) ?: return@Factory spec
             val now = System.currentTimeMillis()
-            val url = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
+            val stream = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
                 ?: runBlocking { StreamResolver.resolve(id) }?.also { resolved[id] = it to now }
                 ?: throw IOException("No playable stream for $id")
-            spec.withUri(Uri.parse(url))
+            // The CDN refuses a URL fetched with another client's User-Agent (HTTP 403)
+            spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(mapOf("User-Agent" to stream.userAgent))
         }
         // Our own decoded audio is copied to AudioTap, which is what the Glyph lights dance to
         val renderers = object : DefaultRenderersFactory(this) {

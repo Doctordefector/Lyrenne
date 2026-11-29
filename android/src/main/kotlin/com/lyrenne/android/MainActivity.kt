@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.lyrenne.android.auth.SignInActivity
 import com.lyrenne.android.hardware.DeviceProfile
@@ -198,7 +199,7 @@ private fun CompactPlayer() {
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp)
     ) {
         NowPlayingCard(now, artSize = 48.dp)
-        Box(Modifier.fillMaxWidth().height(140.dp)) { LyricsView(now, Modifier.fillMaxSize()) }
+        Box(Modifier.fillMaxWidth().height(160.dp)) { LyricsView(now, Modifier.fillMaxSize(), textSize = 18.sp) }
         Transport(now, Modifier.fillMaxWidth())
     }
 }
@@ -206,7 +207,8 @@ private fun CompactPlayer() {
 private fun SongItem.toTrack() = Track(
     id = id,
     title = title,
-    artist = artists.joinToString(", ") { it.name },
+    // Search results carry the "," and "&" between artists as artist entries of their own
+    artist = artists.map { it.name.trim() }.filter { n -> n.any { it.isLetterOrDigit() } }.joinToString(", "),
     artUrl = thumbnail,
     durationMs = (duration ?: 0) * 1000L,
 )

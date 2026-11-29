@@ -44,8 +44,9 @@ interface GlyphLights {
 /**
  * The light show: drives a Nothing phone's Glyphs from Lyrenne's playback at 30 fps while music
  * plays, and lets go of them the moment it pauses, so Nothing OS gets its lights back for
- * notifications. Strip phones pulse with the beat, the long strip fills with the song; the
- * Phone (3) matrix shows the cover breathing with the bass and a progress ring around it.
+ * notifications. Strip phones click with the punchiest drum hits on two zones and hold a third
+ * while someone sings ([GlyphKeys]); the Phone (3) matrix shows the cover breathing with the bass
+ * and a progress ring around it.
  */
 object GlyphShow {
     private const val FRAME_MS = 33L
@@ -96,13 +97,19 @@ object GlyphShow {
     private suspend fun render() {
         val l = lights ?: return
         val start = System.nanoTime()
+        var heardUpTo = AudioTap.audibleNowMs()
         while (scope.isActive) {
             val now = PlayerHub.state.value
             val levels = AudioTap.audible()
             val t = (System.nanoTime() - start) / 1e9f
             if (l.stripZones > 0) {
-                val k = keys?.takeIf { it.keys.isNotEmpty() } ?: GlyphKeys(l.stripZones).also { keys = it }
-                l.showStrip(k.step(levels, System.nanoTime() / 1_000_000))
+                val k = keys ?: GlyphKeys(l.stripZones).also { keys = it }
+                if (now.track?.id != keysTrack) { k.reset(); keysTrack = now.track?.id }
+                // Everything that reached the speaker since the last frame, so no hit falls between
+                val heard = AudioTap.audibleNowMs()
+                val frame = AudioTap.audibleSince(heardUpTo, heard)
+                heardUpTo = heard
+                l.showStrip(k.step(frame, System.nanoTime() / 1_000_000))
             }
             if (l.matrixSize > 0 && !toyOwnsMatrix) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
             delay(FRAME_MS)
@@ -110,6 +117,7 @@ object GlyphShow {
     }
 
     private var keys: GlyphKeys? = null
+    private var keysTrack: String? = null
 
     /** Cover art pulsing with the bass, inside a progress ring traced around the edge. */
     fun matrixFrame(size: Int, levels: Levels, now: NowPlaying, art: IntArray?, t: Float): IntArray {

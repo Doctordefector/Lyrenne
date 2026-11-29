@@ -48,6 +48,8 @@ data class CollectionPage(
     val songsTitle: String? = null,
     /** More pages of songs are still loading (a long playlist, Liked Music). */
     val loadingMore: Boolean = false,
+    /** False when paging stopped early (a failed page): the list may be missing songs. */
+    val complete: Boolean = true,
 )
 
 /** Where the current queue came from, for "Playing from" on the player. */
@@ -154,7 +156,7 @@ object Catalog {
                 fetch = { t -> YouTube.playlistContinuation(t, anonymous).getOrNull()?.let { ListPage(it.songs, it.continuation) } },
                 onProgress = { songs, more -> onUpdate(page(songs, more)) },
             )
-            page(all.items, false)
+            page(all.items, false).copy(complete = all.complete)
         }
         Item.Kind.Artist -> YouTube.artist(c.id).map { p ->
             // The first section of songs is the artist's top songs; every other section (albums,

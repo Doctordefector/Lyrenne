@@ -12,6 +12,21 @@ class LibraryRulesTest {
     }
 
     @Test
+    fun aCompleteLikedMusicReplacesTheLocalCopyButKeepsTapsMadeSince() {
+        // Fetch began at 100. "old" was unliked on another device; "mine" was liked here at 150,
+        // "gone" unliked here at 150 though the fetched list still has it
+        val local = setOf("old", "a", "mine")
+        val merged = LikeRules.merge(local, listOf("a", "b", "gone"), mapOf("mine" to 150L, "gone" to 150L), fetchedAt = 100L, complete = true)
+        assertEquals(setOf("a", "b", "mine"), merged)
+    }
+
+    @Test
+    fun aPartialLikedMusicOnlyAdds() {
+        val merged = LikeRules.merge(setOf("old"), listOf("a"), emptyMap(), fetchedAt = 100L, complete = false)
+        assertEquals(setOf("old", "a"), merged)
+    }
+
+    @Test
     fun searchHistoryKeepsTheNewestOnceAndCaps() {
         var h = listOf<String>()
         h = SearchHistory.add(h, "radiohead")

@@ -32,6 +32,10 @@ object Likes {
 
     /** When each song's like was last changed here, so a list fetched before the tap cannot undo it. */
     private val editedAt = HashMap<String, Long>()
+    // Pushes go one at a time and send the song's state at that moment, so a quick like-unlike
+    // cannot land on YouTube in the wrong order
+    private val pushLock = kotlinx.coroutines.sync.Mutex()
+    private val pushed = HashMap<String, Boolean>()
 
     fun init(context: Context) {
         val f = File(context.filesDir, "likes.txt")
@@ -51,10 +55,47 @@ object Likes {
         }
         if (YouTube.cookie == null) return
         scope.launch {
-            val response = YouTube.likeVideo(id, like)
-            val ok = response.getOrNull()?.status?.value?.let { it in 200..299 } == true
-            _lastError.value = if (ok) null else "YouTube did not take that ${if (like) "like" else "unlike"}. It is kept on this phone."
-            if (!ok) Timber.w("Like $id=$like failed: ${response.exceptionOrNull()?.message ?: response.getOrNull()?.status}")
+            pushLock.lock()
+            try {
+                val want = isLiked(id)
+                if (pushed[id] == want) return@launch
+                val response = YouTube.likeVideo(id, want)
+                val ok = response.getOrNull()?.status?.value?.let { it in 200..299 } == true
+                if (ok) pushed[id] = want
+                else {
+                    _lastError.value = "YouTube did not take that ${if (want) "like" else "unlike"}. It is kept on this phone."
+                    Timber.w("Like $id=$want failed: ${response.exceptionOrNull()?.message ?: response.getOrNull()?.status}")
+                }
+            } finally {
+                pushLock.unlock()
+            }
+        }
+    }
+
+    fun clearError() { _lastError.value = null }
+
+    /**
+     * Liked Music as YouTube has it, fetched from [fetchedAt]. A complete list replaces the local
+     * copy (an unlike on another device clears the heart here too); a partial one only adds. Songs
+     * changed here since the fetch began keep their local state either way.
+     */
+    fun syncFrom(ids: Collection<String>, fetchedAt: Long, complete: Boolean) = synchronized(this) {
+        val merged = LikeRules.merge(_liked.value, ids, editedAt, fetchedAt, complete)
+        if (merged == _liked.value) return
+        _liked.value = merged
+        ids.forEach { pushed[it] = true }
+        save()
+    }
+
+    /** Reads the whole of Liked Music in the background, at most every 6 hours. */
+    suspend fun refreshIfStale() {
+        if (YouTube.cookie == null) return
+        val now = System.currentTimeMillis()
+        val last = com.lyrenne.android.settings.Prefs.likesSyncedAt.value.toLongOrNull() ?: 0L
+        if (now - last < 6 * 3600_000L) return
+        com.lyrenne.android.ui.Catalog.collection(com.lyrenne.android.ui.Catalog.likedMusic).onSuccess { p ->
+            syncFrom(p.songs.map { it.id }, now, p.complete)
+            if (p.complete) com.lyrenne.android.settings.Prefs.likesSyncedAt.set(now.toString())
         }
     }
 
@@ -80,4 +121,11 @@ object LikeRules {
     /** The ids from a remote list worth adding: those not edited here after [fetchedAt]. */
     fun learnable(ids: Collection<String>, editedAt: Map<String, Long>, fetchedAt: Long): List<String> =
         ids.filter { (editedAt[it] ?: Long.MIN_VALUE) < fetchedAt }
+
+    /** See [Likes.syncFrom]. */
+    fun merge(local: Set<String>, remote: Collection<String>, editedAt: Map<String, Long>, fetchedAt: Long, complete: Boolean): Set<String> {
+        val editedSince = { id: String -> (editedAt[id] ?: Long.MIN_VALUE) >= fetchedAt }
+        if (!complete) return local + learnable(remote, editedAt, fetchedAt)
+        return remote.filterNot(editedSince).toSet() + local.filter(editedSince)
+    }
 }

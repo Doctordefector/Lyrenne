@@ -470,7 +470,7 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
         Catalog.collection(item) { page = it }.onSuccess { p ->
             page = p
             // Liked Music is where the phone learns which songs are liked
-            if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.learn(p.songs.map { it.id }, started)
+            if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.syncFrom(p.songs.map { it.id }, started, p.complete)
         }.onFailure { error = it.message }
     }
     val playing = playingId()

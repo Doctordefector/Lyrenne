@@ -121,6 +121,13 @@ fun AppShell(
     var playlistFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
     val hasTrack = PlayerHub.state.collectAsState().value.track != null
     val device by DeviceProfile.current.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // A like YouTube refused is said once, not left in a field nobody reads
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.lyrenne.android.library.Likes.lastError.collect { e ->
+            if (e != null) { android.widget.Toast.makeText(context, e, android.widget.Toast.LENGTH_LONG).show(); com.lyrenne.android.library.Likes.clearError() }
+        }
+    }
     val extra = device.extraDisplays.firstOrNull()?.id
 
     BackHandler(enabled = page != null && !playerOpen) { page = if (page == Page.Equalizer) Page.Settings else null }

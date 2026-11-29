@@ -203,8 +203,17 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
             IconButton(onClick = onMenu) { Icon(Icons.Rounded.MoreVert, "More", tint = Lit) }
         }
         val sleep by PlayerHub.sleep.collectAsState()
-        sleepLabel(sleep, System.currentTimeMillis())?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        val sleepText = sleepLabel(sleep, System.currentTimeMillis())
+        val fast = kotlin.math.abs(now.speed - 1f) > 0.01f
+        if (sleepText != null || fast) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A changed speed sticks across songs, so it is always on show, and a tap opens the menu
+                if (fast) Text(
+                    speedLabel(now.speed), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClick = onMenu).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                if (sleepText != null) Text(sleepText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
         }
         Spacer(Modifier.height(16.dp))
         Art(

@@ -51,6 +51,7 @@ import com.lyrenne.android.ui.components.Art
 import com.lyrenne.android.ui.components.Equalizer
 import com.lyrenne.android.ui.components.LocalSongMenu
 import com.lyrenne.android.ui.theme.LyrenneTokens
+import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -87,6 +88,14 @@ fun QueueScreen(now: NowPlaying, onClose: () -> Unit) {
         if (a >= 0 && b >= 0) rows.add(b, rows.removeAt(a))
     }
     val openMenu = LocalSongMenu.current
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun offerUndo(message: String, undo: () -> Unit) = scope.launch {
+        snackbar.currentSnackbarData?.dismiss()
+        val r = snackbar.showSnackbar(message, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Back to player", tint = Lit, modifier = Modifier.size(32.dp)) }
@@ -120,7 +129,11 @@ fun QueueScreen(now: NowPlaying, onClose: () -> Unit) {
             if (rows.isNotEmpty()) {
                 Text(
                     "Clear", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clip(CircleShape).clickable { PlayerHub.clearUpcoming() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        val gone = rows.map { it.track }
+                        PlayerHub.clearUpcoming()
+                        offerUndo("Cleared ${gone.size} songs") { PlayerHub.insertAt(PlayerHub.state.value.queueIndex + 1, gone) }
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -159,7 +172,10 @@ fun QueueScreen(now: NowPlaying, onClose: () -> Unit) {
                                 Text(row.track.artist, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             com.lyrenne.android.ui.components.MoreButton { openMenu(row.track) }
-                            IconButton(onClick = { PlayerHub.removeAt(row.queueIndex) }) {
+                            IconButton(onClick = {
+                                PlayerHub.removeAt(row.queueIndex)
+                                offerUndo("Removed ${row.track.title}") { PlayerHub.insertAt(row.queueIndex, listOf(row.track)) }
+                            }) {
                                 Icon(Icons.Rounded.Close, "Remove from queue", tint = Lit.copy(alpha = 0.6f))
                             }
                         }
@@ -167,6 +183,8 @@ fun QueueScreen(now: NowPlaying, onClose: () -> Unit) {
                 }
             }
         }
+    }
+    androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 

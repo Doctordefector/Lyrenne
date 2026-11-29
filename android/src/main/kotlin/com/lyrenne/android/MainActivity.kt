@@ -20,6 +20,8 @@ import com.lyrenne.android.ui.settings.EqualizerScreen
 import com.lyrenne.android.ui.theme.LyrenneTheme
 import com.lyrenne.android.update.Updater
 import com.metrolist.innertube.YouTube
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val signedIn = mutableStateOf(YouTube.cookie != null)
@@ -52,6 +54,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Coming back from SignInActivity: pick the new session up without a restart
         signedIn.value = YouTube.cookie != null
+        // Hearts match YouTube without opening Liked Music first
+        lifecycleScope.launch { com.lyrenne.android.library.Likes.refreshIfStale() }
     }
 
     /**

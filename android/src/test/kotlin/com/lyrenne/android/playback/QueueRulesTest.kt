@@ -32,6 +32,14 @@ class QueueRulesTest {
     }
 
     @Test
+    fun shuffleOnStartsWithTheChosenSongThenEveryOtherOnce() {
+        val order = QueueRules.shuffleFrom(8, start = 5, random = Random(2))
+        assertEquals(5, order.first())
+        assertEquals((0 until 8).toSet(), order.toSet())
+        assertEquals(8, order.size)
+    }
+
+    @Test
     fun unshuffleRestoresTheOriginalOrderAndKeepsNewSongs() {
         val original = listOf("a", "b", "c", "d", "e")
         assertEquals(listOf("c", "d", "e", "new"), QueueRules.unshuffle(listOf("e", "new", "c", "d"), original))

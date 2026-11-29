@@ -9,48 +9,80 @@ import org.junit.Test
 class GlyphShowTest {
     private val halfway = NowPlaying(positionMs = 50_000, durationMs = 100_000, isPlaying = true)
 
+    private fun lit(frame: IntArray, keys: GlyphKeys) = keys.keys.indices.filter { k -> keys.keys[k].any { frame[it] > 0 } }
+
     @Test
-    fun stripHasOneLevelPerZoneInRange() {
+    fun everyPhoneGetsThreeKeysCoveringValidSegments() {
         for (zones in listOf(4, 6, 15, 26, 33, 36)) {
-            val frame = GlyphShow.stripFrame(zones, 1f, halfway)
-            assertEquals(zones, frame.size)
-            assertTrue(frame.all { it in 0..4095 })
+            val keys = GlyphKeys(zones)
+            assertEquals(3, keys.keys.size)
+            assertTrue(keys.keys.all { r -> !r.isEmpty() && r.first >= 0 && r.last < zones })
         }
     }
 
     @Test
-    fun phone3aUsesTwoZonesAndLeavesBDark() {
-        val frame = GlyphShow.stripFrame(36, 1f, halfway)
-        // C (0..19): half lit for half the song
-        assertTrue(frame.slice(0..9).all { it > 0 })
-        assertTrue(frame.slice(10..19).all { it == 0 })
-        // A (20..30): full meter
-        assertTrue(frame.slice(20..30).all { it > 0 })
-        // B (31..35): never used
-        assertTrue(frame.slice(31..35).all { it == 0 })
+    fun aBassHitStrikesTheBassKeyAlone() {
+        val g = GlyphKeys(36)
+        g.step(Levels(), 0)
+        val f = g.step(Levels(bass = 0.9f), 33)
+        assertEquals(listOf(0), lit(f, g))
+        assertTrue(f.slice(0..19).all { it == 4095 })
     }
 
     @Test
-    fun quietMusicLeavesTheMeterDark() {
-        val frame = GlyphShow.stripFrame(36, 0f, halfway)
-        assertTrue(frame.slice(20..30).all { it == 0 })
+    fun neverTwoKeysAtOnce() {
+        val g = GlyphKeys(36)
+        var t = 0L
+        val pattern = listOf(Levels(), Levels(bass = 0.9f), Levels(), Levels(mid = 0.9f), Levels(), Levels(treble = 0.9f),
+            Levels(bass = 0.9f, mid = 0.9f, treble = 0.9f), Levels(), Levels(mid = 0.95f, treble = 0.8f))
+        repeat(40) { i ->
+            val f = g.step(pattern[i % pattern.size], t)
+            assertTrue("frame $i lit ${lit(f, g)}", lit(f, g).size <= 1)
+            t += 33
+        }
     }
 
     @Test
-    fun meterRisesFastAndFallsSlowly() {
-        var m = 0f
-        m = GlyphShow.smoothMeter(m, 1f)
-        assertTrue(m >= 0.6f)
-        val peak = m
-        m = GlyphShow.smoothMeter(m, 0f)
-        assertTrue(m in peak * 0.9f..peak) // one frame later it has barely dropped: no flicker
-        repeat(30) { m = GlyphShow.smoothMeter(m, 0f) }
-        assertTrue(m < 0.1f)
+    fun aNewHitHandsTheLightOverAtOnce() {
+        val g = GlyphKeys(36)
+        g.step(Levels(), 0)
+        g.step(Levels(bass = 0.9f), 33)
+        val f = g.step(Levels(bass = 0.9f, mid = 0.9f), 66)
+        assertEquals(listOf(1), lit(f, g))
     }
 
     @Test
-    fun noiseBelowTheFloorDoesNotLightAnything() {
-        assertEquals(0f, GlyphShow.smoothMeter(0f, 0.1f))
+    fun aShortHitReleasesQuickly() {
+        val g = GlyphKeys(36)
+        g.step(Levels(), 0)
+        g.step(Levels(bass = 0.9f), 33)
+        var t = 66L
+        var f = IntArray(36)
+        repeat(8) { f = g.step(Levels(), t); t += 33 } // about 260 ms of silence
+        assertTrue(lit(f, g).isEmpty())
+    }
+
+    @Test
+    fun aLongNoteHoldsItsKeyDown() {
+        val g = GlyphKeys(36)
+        g.step(Levels(), 0)
+        g.step(Levels(mid = 0.9f), 33)
+        var t = 66L
+        var f = IntArray(36)
+        repeat(15) { f = g.step(Levels(mid = 0.88f), t); t += 33 } // half a second still ringing
+        assertEquals(listOf(1), lit(f, g))
+    }
+
+    @Test
+    fun loudButSteadyMusicDoesNotRetrigger() {
+        val g = GlyphKeys(36)
+        g.step(Levels(), 0)
+        g.step(Levels(treble = 0.5f), 33)
+        var t = 66L
+        var f = IntArray(36)
+        // Treble stays at 0.5: below the sustain level, no new rise, so the key releases
+        repeat(10) { f = g.step(Levels(treble = 0.5f), t); t += 33 }
+        assertTrue(lit(f, g).isEmpty())
     }
 
     @Test

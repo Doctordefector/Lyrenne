@@ -240,17 +240,18 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
                     Icon(Icons.Rounded.OpenInFull, "Full screen lyrics", tint = Lit.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.height(10.dp))
+                val lyricsState by com.lyrenne.android.lyrics.LyricsRepository.state.collectAsState()
+                val romanize by com.lyrenne.android.settings.Prefs.lyricsRomanize.flow.collectAsState()
                 lines.forEachIndexed { i, line ->
-                    Text(
-                        line.text.ifBlank { "♪" },
-                        style = LyrenneText.lyricsCard,
-                        color = when {
-                            current == -1 -> Lit.copy(alpha = 0.85f) // plain lyrics, nothing being sung
-                            i == current -> Lit
-                            else -> Lit.copy(alpha = 0.5f)
-                        },
-                        modifier = Modifier.padding(vertical = 3.dp),
-                    )
+                    val color = when {
+                        current == -1 -> Lit.copy(alpha = 0.85f) // plain lyrics, nothing being sung
+                        i == current -> Lit
+                        else -> Lit.copy(alpha = 0.5f)
+                    }
+                    Column(Modifier.padding(vertical = 3.dp)) {
+                        Text(line.text.ifBlank { "♪" }, style = LyrenneText.lyricsCard, color = color)
+                        if (romanize) Romanized(lyricsState.romanized[line.text], LyrenneText.lyricsCard, color)
+                    }
                 }
             }
         }

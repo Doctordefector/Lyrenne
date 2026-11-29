@@ -30,6 +30,7 @@ val releaseSigning = (System.getenv("LYRENNE_ANDROID_SIGNING")?.let { file(it) }
 // build is untouched. The day this list grows past a handful, move them into a shared module.
 val sharedDesktopSources = listOf(
     "com/lyrenne/desktop/lyrics/LyricsParser.kt",
+    "com/lyrenne/desktop/lyrics/KoreanRomanizer.kt",
 )
 val syncSharedSources = tasks.register<Sync>("syncSharedSources") {
     from(rootProject.file("desktop/src/main/kotlin")) { include(sharedDesktopSources) }

@@ -112,6 +112,7 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
     }
     val position = com.lyrenne.android.ui.components.rememberSmoothPosition(now)
     val current by remember(lines) { derivedStateOf { lines.lineAt(position()) } }
+    val romanize by com.lyrenne.android.settings.Prefs.lyricsRomanize.flow.collectAsState()
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -137,6 +138,7 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
                         .padding(horizontal = sidePadding, vertical = 10.dp)
                 ) {
                     KaraokeLine(line, position, i == current, dim, style)
+                    if (romanize) Romanized(lyrics.romanized[line.text], style, if (i == current) Lit.copy(alpha = 0.8f) else dim)
                     line.background.forEach { bg ->
                         Text(bg.text, style = style.copy(fontSize = style.fontSize * 0.7f, lineHeight = style.lineHeight * 0.7f), color = dim)
                     }
@@ -144,6 +146,19 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
             }
         }
     }
+}
+
+/** A line's romanized reading under it: 60% of the line, italic, medium weight (look spec). */
+@Composable
+fun Romanized(text: String?, lineStyle: TextStyle, color: Color) {
+    if (text == null) return
+    Text(
+        text, color = color,
+        style = lineStyle.copy(
+            fontSize = lineStyle.fontSize * 0.6f, lineHeight = lineStyle.lineHeight * 0.6f,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+        ),
+    )
 }
 
 /**

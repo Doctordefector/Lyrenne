@@ -87,6 +87,8 @@ object Prefs {
     val liveLyrics = Pref("liveLyrics", false)
     /** The sung line to Lyricon, the LSPosed status-bar lyrics module, on rooted phones. */
     val statusBarLyrics = Pref("statusBarLyrics", false)
+    /** A romanized reading under lines in other scripts (on by default, like the desktop). */
+    val lyricsRomanize = Pref("lyricsRomanize", true)
 
     // Equalizer
     /** The system equalizer on our own audio session. Off until the listener turns it on. */

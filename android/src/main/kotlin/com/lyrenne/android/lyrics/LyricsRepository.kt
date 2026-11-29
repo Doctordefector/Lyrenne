@@ -29,6 +29,8 @@ data class LyricsState(
     val source: String? = null,
     /** This song's timing nudge ([LyricsOffsets]), already applied to [lines]. */
     val offsetMs: Long = 0,
+    /** Romanized readings by line text, for lines in other scripts ([Romanizer]). */
+    val romanized: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -85,7 +87,9 @@ object LyricsRepository {
         if (_state.value.songId != id) return
         raw = s.lines
         val offset = if (s.synced) LyricsOffsets.of(id) else 0L
-        _state.value = s.copy(lines = s.lines?.let { LyricsOffsets.shift(it, offset) }, offsetMs = offset)
+        // Worked out once for the whole song, off the main thread (publish runs in the lookup)
+        val romanized = s.lines?.let { lines -> Romanizer.system.romanize(lines.flatMap { l -> listOf(l.text) + l.background.map { it.text } }) }.orEmpty()
+        _state.value = s.copy(lines = s.lines?.let { LyricsOffsets.shift(it, offset) }, offsetMs = offset, romanized = romanized)
     }
 
     /** Moves the current song's lyrics by [deltaMs] (positive: sooner) and keeps it for next time. */

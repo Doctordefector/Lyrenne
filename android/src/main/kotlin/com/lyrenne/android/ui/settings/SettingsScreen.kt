@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lyrics
@@ -192,6 +193,8 @@ fun SettingsScreen(
                 }
                 val bar by Prefs.statusBarLyrics.flow.collectAsState()
                 SwitchRow(Icons.Rounded.Lyrics, "Status bar lyrics", "For rooted phones with the Lyricon module", checked = bar) { Prefs.statusBarLyrics.set(it) }
+                val roman by Prefs.lyricsRomanize.flow.collectAsState()
+                SwitchRow(Icons.Rounded.Translate, "Romanized lyrics", "A Latin reading under lines in Korean, Russian, Greek, Chinese and more", checked = roman) { Prefs.lyricsRomanize.set(it) }
             }
         }
 

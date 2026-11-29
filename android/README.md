@@ -32,6 +32,8 @@ configure exactly as before.
 | Synced lyrics, desktop parser, tap a line to seek | `lyrics/`, `ui/Surfaces.kt` |
 | Wide layout (landscape handheld, tablet, open foldable): search beside a lyrics deck | `MainActivity` |
 | **Second screen**: the deck on a handheld's other display, as a non-focusable Presentation so the game keeps the controller; Activity fallback when the display is taken | `screens/` |
+| **Bottom-screen deck**: pages for lyrics, a big control pad with Lyrenne's own volume (the Thor's bottom-screen gain ignores the volume keys), the queue and a visualizer, under a slim now-playing header. Opens by itself when playback starts on a dual-screen handheld (`deckAutoOpen`, Android 12+, from the service, never an activity launch), and follows the display away and back | `screens/deck/` |
+| **Stage on a bigger extra screen**: Pocket DS, Retroid Duo and the add-on make the small bottom screen main, so their top screen gets cover, lyric line and visualizer instead of the deck (`screenRoleFor`) | `screens/deck/` |
 | **No audio focus on dual-screen handhelds**, so the game's sound keeps playing | `PlaybackService` |
 | **Glyph light show**: strips pulse with bass and fill with song progress; Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/`, `src/nothing/` |
 | **Audio tap**: our own decoded PCM through a TeeAudioProcessor, three bands plus beat, latency compensated. No microphone permission | `audio/AudioTap.kt` |

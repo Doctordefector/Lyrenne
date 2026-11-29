@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import com.lyrenne.android.audio.AudioTap
 import com.lyrenne.android.glyph.GlyphShow
 import com.lyrenne.android.hardware.DeviceProfile
+import com.lyrenne.android.screens.deck.DeckPresenter
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -69,13 +70,19 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
+        player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
         session = MediaSession.Builder(this, player).build()
         if (DeviceProfile.current.value.isNothing && com.lyrenne.android.settings.Prefs.glyphShow.value) GlyphShow.start(this)
+        // From the service, not an activity, so the deck reaches the other screen even when the
+        // main UI was never opened (playback resumed from the notification or a headset)
+        DeckPresenter.start(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        DeckPresenter.stop()
         GlyphShow.stop()
         session?.run {
             player.release()

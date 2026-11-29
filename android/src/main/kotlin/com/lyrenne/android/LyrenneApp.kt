@@ -16,6 +16,7 @@ class LyrenneApp : Application() {
         DeviceProfile.init(this)
         com.lyrenne.android.download.Downloads.init(this)
         com.lyrenne.android.library.Likes.init(this)
+        com.lyrenne.android.lyrics.LyricsOffsets.init(this)
         Timber.i("Lyrenne ${BuildConfig.VERSION_NAME} on ${DeviceProfile.current.value}")
     }
 

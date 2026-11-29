@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -301,7 +302,15 @@ private fun FullLyrics(now: NowPlaying, onCollapse: () -> Unit, wide: Boolean) {
                 Text(now.track?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(now.track?.artist.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            val lyrics by com.lyrenne.android.lyrics.LyricsRepository.state.collectAsState()
+            var timing by remember { mutableStateOf(false) }
+            if (lyrics.synced && !lyrics.lines.isNullOrEmpty()) {
+                IconButton(onClick = { timing = !timing }) {
+                    Icon(Icons.Rounded.AvTimer, "Lyrics timing", tint = if (lyrics.offsetMs != 0L || timing) MaterialTheme.colorScheme.primary else Lit.copy(alpha = 0.8f))
+                }
+            }
             IconButton(onClick = onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, "Back to player", tint = Lit, modifier = Modifier.size(32.dp)) }
+            if (timing) TimingBar(lyrics.offsetMs, onDone = { timing = false })
         }
         LyricsList(now, if (wide) LyrenneText.lyricsWide else LyrenneText.lyricsPhone, Modifier.weight(1f).fillMaxWidth())
         Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
@@ -309,6 +318,40 @@ private fun FullLyrics(now: NowPlaying, onCollapse: () -> Unit, wide: Boolean) {
             Transport(now, big = false)
         }
     }
+}
+
+/**
+ * Lyrics running ahead or behind the song: nudge them a quarter second at a time. Kept per song,
+ * and said in words ("0.5 s earlier"), never as a signed number.
+ */
+@Composable
+private fun TimingBar(offsetMs: Long, onDone: () -> Unit) {
+    androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter, offset = androidx.compose.ui.unit.IntOffset(0, 200), onDismissRequest = onDone) {
+        Row(
+            Modifier.clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val step = com.lyrenne.android.lyrics.LyricsOffsets.STEP_MS
+            TextButtonLike("Later") { com.lyrenne.android.lyrics.LyricsRepository.nudge(-step) }
+            Column(Modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(com.lyrenne.android.lyrics.LyricsOffsets.describe(offsetMs), style = MaterialTheme.typography.labelLarge, color = Lit)
+                if (offsetMs != 0L) Text(
+                    "Reset", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(CircleShape).clickable { com.lyrenne.android.lyrics.LyricsRepository.setOffset(0) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            TextButtonLike("Earlier") { com.lyrenne.android.lyrics.LyricsRepository.nudge(step) }
+        }
+    }
+}
+
+@Composable
+private fun TextButtonLike(label: String, onClick: () -> Unit) {
+    Text(
+        label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 @Composable

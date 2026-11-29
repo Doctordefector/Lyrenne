@@ -274,7 +274,7 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     LaunchedEffect(query) {
         if (query.isBlank() || query == searched) { suggestions = emptyList(); return@LaunchedEffect }
         kotlinx.coroutines.delay(250)   // typing, not a request per letter
-        Catalog.suggestions(query).onSuccess { suggestions = it.take(8) }
+        Catalog.suggestions(query).onSuccess { suggestions = it.take(8) }.onFailure { timber.log.Timber.w("Suggestions failed: ${it.message}") }
     }
     fun run(q: String = query) {
         if (q.isBlank()) return
@@ -399,11 +399,6 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
     var tab by rememberSaveable { mutableStateOf(LibTab.Liked) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TitleRow("Library")
-        if (!signedIn && com.lyrenne.android.download.Downloads.done.collectAsState().value.isNotEmpty()) {
-            // Songs already on the phone play signed out, so they stay reachable
-            DownloadsTab()
-            return@Column
-        }
         if (!signedIn) {
             Column(
                 Modifier.padding(LyrenneTokens.gutter).fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
@@ -420,6 +415,10 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                 )
             }
+            // Songs already on the phone play signed out, so they stay reachable under the card
+            val hasDownloads = com.lyrenne.android.download.Downloads.done.collectAsState().value.isNotEmpty() ||
+                com.lyrenne.android.download.Downloads.active.collectAsState().value.isNotEmpty()
+            if (hasDownloads) DownloadsTab()
             return@Column
         }
         LazyRow(contentPadding = PaddingValues(horizontal = LyrenneTokens.gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

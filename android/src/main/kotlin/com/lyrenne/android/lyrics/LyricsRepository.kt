@@ -27,6 +27,8 @@ data class LyricsState(
     val loading: Boolean = false,
     val synced: Boolean = true,
     val source: String? = null,
+    /** This song's timing nudge ([LyricsOffsets]), already applied to [lines]. */
+    val offsetMs: Long = 0,
 )
 
 /**
@@ -75,8 +77,27 @@ object LyricsRepository {
         }
     }
 
+    // The lines as the provider timed them; [state] carries them moved by the song's offset, so
+    // every surface (player, deck, Live Update, status bar) follows a nudge without knowing of it
+    private var raw: List<LyricLine>? = null
+
     private fun publish(id: String, s: LyricsState) {
-        if (_state.value.songId == id) _state.value = s
+        if (_state.value.songId != id) return
+        raw = s.lines
+        val offset = if (s.synced) LyricsOffsets.of(id) else 0L
+        _state.value = s.copy(lines = s.lines?.let { LyricsOffsets.shift(it, offset) }, offsetMs = offset)
+    }
+
+    /** Moves the current song's lyrics by [deltaMs] (positive: sooner) and keeps it for next time. */
+    fun nudge(deltaMs: Long) = setOffset(_state.value.offsetMs + deltaMs)
+
+    fun setOffset(ms: Long) {
+        val s = _state.value
+        val id = s.songId ?: return
+        if (!s.synced) return
+        LyricsOffsets.set(id, ms)
+        val offset = LyricsOffsets.of(id)
+        _state.value = s.copy(lines = raw?.let { LyricsOffsets.shift(it, offset) }, offsetMs = offset)
     }
 
     /** Plain text as untimed lines, LRC tags and blank runs dropped. */

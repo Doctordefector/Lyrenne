@@ -130,8 +130,11 @@ object Catalog {
         }
     }
 
-    suspend fun libraryPlaylists(): Result<List<Item>> =
-        YouTube.library("FEmusic_liked_playlists").map { p -> p.items.mapNotNull(::toItem) }
+    suspend fun libraryPlaylists(): Result<List<Item>> = library("FEmusic_liked_playlists")
+
+    /** A library tab by its browse id: liked playlists, saved albums, followed artists. */
+    suspend fun library(browseId: String): Result<List<Item>> =
+        YouTube.library(browseId).map { p -> p.items.mapNotNull(::toItem) }
 
     val likedMusic = Item.Collection(Item.Kind.Playlist, "LM", "Liked Music", "Your likes", null)
 }

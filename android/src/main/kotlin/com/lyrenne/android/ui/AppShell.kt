@@ -36,11 +36,14 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -48,11 +51,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.lyrenne.android.R
 import com.lyrenne.android.hardware.DeviceProfile
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.ui.player.MiniPlayer
@@ -61,6 +67,7 @@ import com.lyrenne.android.ui.screens.CollectionScreen
 import com.lyrenne.android.ui.screens.HomeScreen
 import com.lyrenne.android.ui.screens.LibraryScreen
 import com.lyrenne.android.ui.screens.SearchScreen
+import com.lyrenne.android.ui.settings.SettingsScreen
 import com.lyrenne.android.ui.theme.LyrenneTokens
 
 enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
@@ -69,54 +76,112 @@ enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     Library("Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
 }
 
+/** Full pages opened over the tabs. */
+enum class Page { Settings, Equalizer }
+
 /**
- * The app frame from design/LYRENNE_LOOK.md "Navigation shell". Phone: tabs at the bottom, the
- * mini player floating above them, Now Playing sliding up over everything. Wide (840 dp and up,
- * which includes a landscape handheld and an open foldable): a rail on the left and Now Playing
- * as a permanent right pane.
+ * The buttons at the right end of each screen's title row: Other screen (when there is one) and
+ * Settings. Screens draw it in their own header, so it sits with the title instead of floating
+ * over content.
+ */
+val LocalHeaderActions = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/** Layout family, picked from the window size, never from the device name. */
+enum class ShellLayout { Phone, Landscape, Tablet }
+
+fun shellLayoutFor(widthDp: Float, heightDp: Float): ShellLayout = when {
+    widthDp >= 1000f && heightDp >= 600f -> ShellLayout.Tablet
+    widthDp > heightDp && widthDp >= 600f -> ShellLayout.Landscape
+    else -> ShellLayout.Phone
+}
+
+/**
+ * The app frame from design/LYRENNE_LOOK.md "Navigation shell".
+ * - Phone: tabs at the bottom, mini player floating above them, Now Playing sliding up.
+ * - Landscape (a handheld's top screen, Lyrenne opened on a Thor's bottom screen): a rail on the
+ *   left and the mini player docked under the content, so nothing stacks across a short screen;
+ *   Now Playing opens full screen in its side-by-side form.
+ * - Tablet: rail, content, and Now Playing as a permanent right pane.
  */
 @Composable
-fun AppShell(signedIn: Boolean, onSignIn: () -> Unit, onSecondScreen: ((Int) -> Unit)?) {
+fun AppShell(
+    signedIn: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onSecondScreen: ((Int) -> Unit)?,
+    equalizer: @Composable (onBack: () -> Unit) -> Unit,
+    mixSheet: @Composable (onDismiss: () -> Unit) -> Unit,
+) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val stack = remember { mutableStateListOf<Item.Collection>() }
+    var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var mixOpen by rememberSaveable { mutableStateOf(false) }
     val hasTrack = PlayerHub.state.collectAsState().value.track != null
     val device by DeviceProfile.current.collectAsState()
     val extra = device.extraDisplays.firstOrNull()?.id
 
-    BackHandler(enabled = stack.isNotEmpty() && !playerOpen) { stack.removeAt(stack.lastIndex) }
+    BackHandler(enabled = page != null && !playerOpen) { page = if (page == Page.Equalizer) Page.Settings else null }
+    BackHandler(enabled = page == null && stack.isNotEmpty() && !playerOpen) { stack.removeAt(stack.lastIndex) }
 
-    val wideContent: @Composable (Modifier, Boolean) -> Unit = { m, wide ->
-        Box(m) {
-            AnimatedContent(stack.lastOrNull() to tab, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "page") { (top, t) ->
-                when {
-                    top != null -> CollectionScreen(top)
-                    t == Tab.Home -> HomeScreen(signedIn, onSignIn) { stack += it }
-                    t == Tab.Search -> SearchScreen { stack += it }
-                    else -> LibraryScreen(signedIn, onSignIn) { stack += it }
+    val headerActions: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (extra != null && onSecondScreen != null) {
+                IconButton(onClick = { onSecondScreen(extra) }) {
+                    Icon(Icons.Rounded.Tv, "Move Lyrenne to the other screen", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            // Phone: a pill over the bottom right, clear of every header. Wide: it lives in the rail
-            if (!wide && extra != null && onSecondScreen != null) {
-                SecondScreenButton(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (hasTrack) 176.dp else 104.dp)
-                ) { onSecondScreen(extra) }
+            IconButton(onClick = { page = Page.Settings }) {
+                Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (maxWidth >= LyrenneTokens.wideBreakpoint) {
-            Row(Modifier.fillMaxSize()) {
-                Rail(tab, onSecondScreen = if (extra != null && onSecondScreen != null) ({ onSecondScreen(extra) }) else null) { tab = it; stack.clear() }
-                wideContent(Modifier.weight(0.6f).fillMaxHeight(), true)
-                if (hasTrack) NowPlayingScreen(onClose = {}, modifier = Modifier.weight(0.4f).fillMaxHeight(), pane = true)
+    val pages: @Composable (Modifier) -> Unit = { m ->
+        Box(m) {
+            AnimatedContent(Triple(page, stack.lastOrNull(), tab), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "page") { (p, top, t) ->
+                when {
+                    p == Page.Settings -> SettingsScreen(
+                        signedIn = signedIn,
+                        onBack = { page = null },
+                        onSignIn = onSignIn,
+                        onSignOut = onSignOut,
+                        onEqualizer = { page = Page.Equalizer },
+                        onMix = { mixOpen = true },
+                    )
+                    p == Page.Equalizer -> equalizer { page = Page.Settings }
+                    top != null -> CollectionScreen(top)
+                    t == Tab.Home -> HomeScreen(signedIn, onSignIn, onMix = { mixOpen = true }) { stack += it }
+                    t == Tab.Search -> SearchScreen { stack += it }
+                    else -> LibraryScreen(signedIn, onSignIn) { stack += it }
+                }
             }
-        } else {
-            wideContent(Modifier.fillMaxSize(), false)
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-                BottomBar(tab) { tab = it; stack.clear() }
+        }
+    }
+    val select: (Tab) -> Unit = { tab = it; stack.clear(); page = null }
+
+    CompositionLocalProvider(LocalHeaderActions provides headerActions) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            when (shellLayoutFor(maxWidth.value, maxHeight.value)) {
+                ShellLayout.Tablet -> Row(Modifier.fillMaxSize()) {
+                    Rail(tab, select)
+                    pages(Modifier.weight(0.6f).fillMaxHeight())
+                    if (hasTrack) NowPlayingScreen(onClose = {}, modifier = Modifier.weight(0.4f).fillMaxHeight(), pane = true)
+                }
+                ShellLayout.Landscape -> Row(Modifier.fillMaxSize()) {
+                    Rail(tab, select)
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        pages(Modifier.weight(1f).fillMaxWidth())
+                        MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.navigationBarsPadding().padding(8.dp))
+                    }
+                }
+                ShellLayout.Phone -> {
+                    pages(Modifier.fillMaxSize())
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+                        BottomBar(tab, select)
+                    }
+                }
             }
             AnimatedVisibility(
                 playerOpen && hasTrack,
@@ -125,6 +190,7 @@ fun AppShell(signedIn: Boolean, onSignIn: () -> Unit, onSecondScreen: ((Int) -> 
             ) {
                 NowPlayingScreen(onClose = { playerOpen = false })
             }
+            if (mixOpen) mixSheet { mixOpen = false }
         }
     }
 }
@@ -142,25 +208,14 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Rail(selected: Tab, onSecondScreen: (() -> Unit)?, onSelect: (Tab) -> Unit) {
+private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
     Column(
-        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding().padding(top = 24.dp),
+        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding().padding(top = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("L", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_stat_lyrenne), "Lyrenne", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
         Tab.entries.forEach { t -> NavItem(t, t == selected) { onSelect(t) } }
-        if (onSecondScreen != null) {
-            Spacer(Modifier.weight(1f))
-            Column(
-                Modifier.clip(CircleShape).clickable(onClick = onSecondScreen).padding(8.dp).navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(Icons.Rounded.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(4.dp))
-                Text("Other\nscreen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-        }
     }
 }
 
@@ -186,18 +241,5 @@ private fun NavItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
             tab.label, style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun SecondScreenButton(modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Other screen", style = MaterialTheme.typography.labelLarge)
     }
 }

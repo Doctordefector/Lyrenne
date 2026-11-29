@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -94,7 +95,7 @@ fun greeting(hour: Int = LocalTime.now().hour) = when (hour) {
 // ---------------------------------------------------------------- Home
 
 @Composable
-fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection) -> Unit) {
+fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpen: (Item.Collection) -> Unit) {
     var home by remember { mutableStateOf<Catalog.Home?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
@@ -117,7 +118,7 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = BottomClearance)) {
         item {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 20.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 4.dp, top = 20.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(greeting(), style = MaterialTheme.typography.displayMedium, modifier = Modifier.weight(1f))
@@ -127,6 +128,7 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
                         modifier = Modifier.clip(CircleShape).clickable(onClick = onSignIn).padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
+                com.lyrenne.android.ui.LocalHeaderActions.current()
             }
         }
         val h = home
@@ -141,6 +143,7 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
                 }
             }
         }
+        item { MixCard(signedIn, onMix, onSignIn) }
         when {
             h == null && error != null -> item { Message("Home did not load. ${error.orEmpty()}") }
             h == null -> item { HomeSkeleton() }
@@ -278,7 +281,7 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     LaunchedEffect(filter) { if (query.isNotBlank()) run() }
     val playing = playingId()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Search", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(start = LyrenneTokens.gutter, top = 20.dp, bottom = 12.dp))
+        TitleRow("Search")
         Row(
             Modifier.padding(horizontal = LyrenneTokens.gutter).fillMaxWidth().height(52.dp)
                 .clip(RoundedCornerShape(LyrenneTokens.radiusField)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -345,13 +348,13 @@ private fun CollectionRow(item: Item.Collection, onClick: () -> Unit) {
 
 // ---------------------------------------------------------------- Library
 
-private enum class LibTab(val label: String) { Liked("Liked"), Playlists("Playlists"), Downloads("Downloads") }
+private enum class LibTab(val label: String) { Liked("Liked"), Playlists("Playlists"), Albums("Albums"), Artists("Artists"), Downloads("Downloads") }
 
 @Composable
 fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(LibTab.Liked) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Library", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(start = LyrenneTokens.gutter, top = 20.dp, bottom = 12.dp))
+        TitleRow("Library")
         if (!signedIn) {
             Column(
                 Modifier.padding(LyrenneTokens.gutter).fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
@@ -376,6 +379,8 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
         when (tab) {
             LibTab.Liked -> CollectionBody(Catalog.likedMusic, header = false)
             LibTab.Playlists -> LibraryPlaylists(onOpen)
+            LibTab.Albums -> LibraryGrid("FEmusic_liked_albums", onOpen)
+            LibTab.Artists -> LibraryGrid("FEmusic_library_corpus_track_artists", onOpen)
             LibTab.Downloads -> Message("Downloads arrive in the next update.")
         }
     }
@@ -422,7 +427,7 @@ private fun CollectionBody(item: Item.Collection, header: Boolean) {
                 ActionRow(p, item.title)
                 Spacer(Modifier.height(8.dp))
             }
-        } else if (p != null) item { ActionRow(p, item.title, left = true) }
+        } else if (p != null) item { CompactActions(p) }
         error?.let { item { Message("This did not load. $it") } }
         if (p == null && error == null) item { repeat(6) { Skeleton(Modifier.padding(horizontal = LyrenneTokens.gutter, vertical = 6.dp).fillMaxWidth().height(48.dp)) } }
         p?.songs?.let { songs ->
@@ -452,5 +457,79 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) 
                 .clickable { if (songs.isNotEmpty()) PlaySource.play(songs, 0, p?.title ?: title) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp)) }
+    }
+}
+
+/** A screen title with the shell's header buttons (Other screen, Settings) at its right end. */
+@Composable
+private fun TitleRow(title: String) {
+    Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 4.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.displayMedium, modifier = Modifier.weight(1f))
+        com.lyrenne.android.ui.LocalHeaderActions.current()
+    }
+}
+
+/** One quiet row over a song list: how many, then shuffle and play together on the right. */
+@Composable
+private fun CompactActions(p: CollectionPage) {
+    Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${p.songs.size} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.play(p.songs.shuffled(), 0, p.title) }) {
+            Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
+        }
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                .clickable { if (p.songs.isNotEmpty()) PlaySource.play(p.songs, 0, p.title) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp)) }
+    }
+}
+
+/** Saved albums or followed artists as a grid of covers. */
+@Composable
+private fun LibraryGrid(browseId: String, onOpen: (Item.Collection) -> Unit) {
+    var list by remember(browseId) { mutableStateOf<List<Item.Collection>?>(null) }
+    var error by remember(browseId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(browseId) { Catalog.library(browseId).onSuccess { list = it.filterIsInstance<Item.Collection>() }.onFailure { error = it.message } }
+    val l = list
+    when {
+        error != null -> Message("This did not load. $error")
+        l == null -> Column(Modifier.padding(LyrenneTokens.gutter)) { Skeleton(Modifier.fillMaxWidth().height(LyrenneTokens.tileWidth)) }
+        l.isEmpty() -> Message("Nothing here yet")
+        else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(LyrenneTokens.tileWidth),
+            contentPadding = PaddingValues(start = LyrenneTokens.gutter, end = LyrenneTokens.gutter, top = 8.dp, bottom = BottomClearance),
+            horizontalArrangement = Arrangement.spacedBy(LyrenneTokens.shelfGap),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(l.size) { i ->
+                val c = l[i]
+                MediaTile(c.title, c.subtitle, c.artUrl, round = c.kind == Item.Kind.Artist, onClick = { onOpen(c) }, width = Dp.Unspecified)
+            }
+        }
+    }
+}
+
+/** Home's Mix invitation, under the mood chips. */
+@Composable
+private fun MixCard(signedIn: Boolean, onMix: () -> Unit, onSignIn: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = LyrenneTokens.gutter).padding(bottom = 24.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(LyrenneTokens.radiusDock))
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer)))
+            .clickable { if (signedIn) onMix() else onSignIn() }
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Make a Mix", style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (signedIn) "Songs you love that need a spin, and some you have never heard" else "Sign in and Lyrenne mixes your favourites with new finds",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

@@ -3,7 +3,7 @@
 Lyrenne's own Android app. Not a Metrolist fork: no code, screens, layout or strings from
 upstream's `app/`. It shares only what the desktop already shares (the UI-less innertube, lrclib,
 kugou and betterlyrics modules) plus Lyrenne's own desktop code, file by file
-(`syncSharedSources` in `build.gradle.kts`; today that is `LyricsParser`). Same palette as the
+(`syncSharedSources` in `build.gradle.kts`; today that is `LyricsParser` and `KoreanRomanizer`). Same palette as the
 desktop: bronze on warm near-black.
 
 The pitch: **the music app for weird hardware.** Phones with lights on the back, handhelds with two
@@ -41,6 +41,15 @@ configure exactly as before.
 | **Live lyrics** (Android 16, opt-in `liveLyrics`): the sung line as a promoted ongoing notification, reposted only when the line changes | `surfaces/LiveLyrics.kt` |
 | **Status-bar lyrics on rooted phones** (opt-in `statusBarLyrics`): the song with word timing to Lyricon's provider SDK | `surfaces/StatusBarLyrics.kt` |
 | **Quick Settings tile**: play/pause, song as subtitle, long-press opens Lyrenne | `surfaces/PlaybackTileService.kt` |
+| **Downloads**: a download button on every album and playlist and in every song's menu; a queue on disk (`downloads.json`) that survives a reboot, partial files named by byte count so a resume can only ever continue the same stream, ranged 4 MB chunks, two at a time, three retries then Retry; a foreground service while it drains; files in app-specific storage. The player prefers the file wherever the song is queued, online or not (desktop `mediaFor`). Library, Downloads: progress, cancel, retry, play all | `download/`, `ui/screens/DownloadsTab.kt` |
+| **Song menu** on every song row, tile and queue row (the ⋮ or a long press): play next, add to queue, start radio, like, download, add to playlist (or a new one), share | `ui/components/SongMenu.kt` |
+| **Queue screen**: the song playing and everything still to come; drag to reorder, remove, clear; autoplay's picks under their own heading | `ui/player/QueueScreen.kt` |
+| **Queue rules** (desktop "Autoplay"): shuffle reorders only what is still to come so the screen is the truth, repeat (kept across restarts), add to queue goes in front of autoplay's picks, Start radio, autoplay when the queue runs out (on by default, Repeat All holds it back only on a chosen list) | `playback/PlayerHub.kt`, `playback/QueueRules.kt` |
+| **Likes**: the heart on the player and in the menu; kept on the phone and pushed to YouTube on the listener's tap (desktop `YouTubeWrites` rule: never rolled back), learned from Liked Music when it loads | `library/Likes.kt` |
+| **Sleep timer and speed** in the player's ⋮ (15 min to 1 h 30, end of song; 0.5x to 2x) | `ui/player/PlayerMenu.kt` |
+| **Search suggestions and history**: completions while typing, recent searches remembered (hold one to forget it, Clear, or pause history in Settings) | `ui/screens/Screens.kt`, `library/SearchHistory.kt` |
+| **Artist pages**: top songs, then every other section (albums, singles, videos, playlists, fans also like) as shelves | `ui/Catalog.kt` |
+| **Lyrics timing** per song (a quarter second at a time, "0.5 s earlier"), applied where lyrics are published so the deck, Live Update and status bar follow; **romanized lyrics** under Korean, Cyrillic, Greek, Chinese and other lines | `lyrics/LyricsOffsets.kt`, `lyrics/Romanizer.kt` |
 | **Foldable posture** (not wired into screens yet): Flat, Tabletop, Book from Jetpack WindowManager | `hardware/Posture.kt` |
 
 Verified on an Android 15 emulator with a simulated 1240x1080 second display (the Thor's bottom
@@ -51,6 +60,50 @@ anything on a real Thor, Nothing phone or foldable.
 
 Android can do one thing the desktop cannot: generate PoTokens with BotGuard in a WebView. That
 would let the web clients play signed out. Worth doing once sign-in is proven.
+
+## Feature parity (2026-11-29)
+
+Compared against MetroList's Android app (`app/`, read for what it offers, never for how it looks)
+and the Lyrenne desktop app (root `CLAUDE.md`). Built in this round, in this order: downloads,
+song menu, queue screen, shuffle and repeat, likes, sleep timer, speed, autoplay and Start radio,
+search suggestions and history, artist sections, lyrics timing, romanization (table above).
+
+### Still missing, ranked (most wanted first)
+1. **Local library database.** Today Library reads YouTube live: no offline browsing of likes,
+   albums or playlists unless downloaded, no sort, filter or search inside the library, and Liked
+   Music shows its first page only. A Room (or SQLDelight, to share desktop's `Lyrenne.sq`) store
+   synced like the desktop's `LibrarySync` would unlock most of the rows below.
+2. **Listening history and stats.** No local play log yet, so no Recently played, no stats, no
+   Rewind, and Mix sees only YouTube's history. The desktop's `Event` table and `RewindCalculator`
+   are the model.
+3. **Go to album / artist from a song.** `Track` carries no album or artist ids, so the menu and
+   the player cannot link to them. Needs the ids carried through `Catalog.toTrack`.
+4. **Playlist editing**: remove a song, reorder, rename, delete, create from Library; save an
+   album; follow an artist. The innertube calls exist (`removeFromPlaylist` needs `setVideoId`).
+5. **Scrobbling and play reporting**: Last.fm, ListenBrainz (the desktop's queue-on-disk rules),
+   and the opt-in, capped report of plays to YouTube (desktop "Counting plays on YouTube").
+6. **Audio extras**: loudness normalization, skip silence, crossfade, SponsorBlock (off by
+   default), AutoEQ profiles into the equalizer.
+7. **Explore**: new releases, charts, moods and genres; podcasts.
+8. **Music recognition** (the UI-less `shazamkit` module; needs the microphone permission).
+9. **Downloads, round two**: Wi-Fi only, quality choice, a storage location choice, download a
+   whole artist, auto-download liked songs.
+10. **Settings parity**: hide explicit, content region and language, proxy, backup and restore,
+    the desktop's MetroList import (Move in), several accounts.
+11. **Lyrics, round two**: Japanese kanji readings (needs a dictionary, about 45 MB on desktop),
+    manual lyrics search and editing, the YouTube lyrics and transcript providers.
+12. **Listen Together** and **Lyrenne Link** (phone remote for the PC, OBS overlay from the phone).
+13. **Home-screen widget**, Android Auto (a browse tree in the MediaLibraryService).
+
+### Not verified in this round
+Signed-out YouTube refuses streams from this network, so on the emulator nothing could be heard
+and no download could finish: the first chunk arrived, then the CDN answered 403, exactly as
+playback does. Verified on the emulator: suggestions, results with the menu, the menu itself, a
+download entering the queue, surviving an app restart, cancel; Now Playing with shuffle, repeat,
+the heart and the ⋮ sheet; the queue screen's drag, remove and autoplay heading; romanized
+Korean lyrics. Not verified at all: a finished download playing offline, a like or an
+add-to-playlist reaching YouTube, autoplay appending (needs a song that plays to its end), the
+Glyph zones on a real Nothing phone (unit tested with synthetic audio and synthetic frames only).
 
 ## Can we build the ideas? (researched 2026-11-29)
 
@@ -124,8 +177,9 @@ Unverified apps still install through a slower "advanced flow" or ADB; F-Droid l
 reproducible builds. Worth registering as a developer early, or planning F-Droid properly.
 
 ## Roadmap
-1. **Playable daily driver**: Home feed, library sync, queue screen, downloads, settings, the
-   desktop's five-provider lyrics chain (move `LyricsManager` into the shared list).
+1. **Playable daily driver**: Home feed, queue screen, downloads and settings are in; library
+   sync and the desktop's five-provider lyrics chain (move `LyricsManager` into the shared list)
+   are next (see Feature parity).
 2. **Hardware wave 1** (on real devices): Thor deck with its own volume slider and big buttons,
    Glyph Toy, foldable tabletop, Live Update lyrics.
 3. **Shared core**: once more than a handful of desktop files are shared, move them into a

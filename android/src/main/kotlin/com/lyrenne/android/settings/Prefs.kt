@@ -86,4 +86,10 @@ object Prefs {
     val eqBands = Pref("eqBands", "")
     /** The preset the bands came from: "Flat", a Lyrenne or device preset, or "" once hand-tuned. */
     val eqPreset = Pref("eqPreset", "Flat")
+
+    // Mix
+    /** The blend last picked in the Mix sheet (a MixBlend name). */
+    val mixBlend = Pref("mixBlend", "BALANCED")
+    /** The song ids of the last few mixes, one mix per line, ids comma separated, newest last. */
+    val mixRecent = Pref("mixRecent", "")
 }

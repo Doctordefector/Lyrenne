@@ -6,12 +6,9 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -20,7 +17,11 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.lyrenne.android.ui.DeckPlayer
+import com.lyrenne.android.hardware.DeviceProfile
+import com.lyrenne.android.screens.deck.DeckPresenter
+import com.lyrenne.android.screens.deck.ScreenRole
+import com.lyrenne.android.screens.deck.SecondScreenContent
+import com.lyrenne.android.screens.deck.screenRoleFor
 import com.lyrenne.android.ui.theme.LyrenneTheme
 import timber.log.Timber
 
@@ -31,10 +32,11 @@ import timber.log.Timber
  * on the other screen. The AYN Thor runs with per-display focus, so a normal Activity here would
  * take the gamepad away the moment it was touched.
  *
+ * Shows the deck on a smaller extra screen and the Stage on a larger one ([screenRoleFor]).
  * Only one presentation fits a display; when an emulator already owns the bottom screen, [show]
  * returns false and the caller falls back to [SecondScreenActivity].
  */
-class SecondScreenPresentation(context: Context, display: Display) :
+class SecondScreenPresentation(context: Context, display: Display, private val role: ScreenRole) :
     Presentation(context, display), LifecycleOwner, SavedStateRegistryOwner {
 
     private val registry = LifecycleRegistry(this)
@@ -45,21 +47,17 @@ class SecondScreenPresentation(context: Context, display: Display) :
     override fun onCreate(savedInstanceState: Bundle?) {
         savedState.performRestore(savedInstanceState)
         super.onCreate(savedInstanceState)
+        // No FLAG_KEEP_SCREEN_ON: the content keeps the screen on only while music plays, so a
+        // deck left up over a paused song lets the panel sleep
         window?.addFlags(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         )
         val view = ComposeView(context).apply {
             setViewTreeLifecycleOwner(this@SecondScreenPresentation)
             setViewTreeSavedStateRegistryOwner(this@SecondScreenPresentation)
             setContent {
-                LyrenneTheme {
-                    DeckPlayer(
-                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                        lyricsSize = 20.sp,
-                    )
-                }
+                LyrenneTheme { SecondScreenContent(role, Modifier.fillMaxSize()) }
             }
         }
         setContentView(view)
@@ -80,7 +78,9 @@ class SecondScreenPresentation(context: Context, display: Display) :
 
     override fun dismiss() {
         super.dismiss()
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        if (registry.currentState != Lifecycle.State.DESTROYED &&
+            registry.currentState != Lifecycle.State.INITIALIZED
+        ) registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     }
 
     companion object {
@@ -88,12 +88,24 @@ class SecondScreenPresentation(context: Context, display: Display) :
 
         val isShowing get() = current?.isShowing == true
 
-        /** Puts the deck on [displayId] without taking focus. False if the display refused it. */
-        fun show(context: Context, displayId: Int): Boolean {
-            hide()
+        /** The display the presentation is up on, or null. Android dismisses it itself when that display is removed. */
+        internal val shownOn: Int? get() = current?.takeIf { it.isShowing }?.display?.displayId
+
+        /**
+         * The listener's own request (the main screen's button): puts Lyrenne on [displayId]
+         * without taking focus. False if the display refused it.
+         */
+        fun show(context: Context, displayId: Int): Boolean = DeckPresenter.showManually(context, displayId)
+
+        /** The listener closed it: auto-open leaves it closed until something else plays. */
+        fun hide() = DeckPresenter.hideManually()
+
+        /** Shows the presentation on [displayId], replacing any other. Never throws. */
+        internal fun open(context: Context, displayId: Int): Boolean {
+            close()
             val display = context.getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return false
             return try {
-                SecondScreenPresentation(context, display).also { it.show(); current = it }
+                SecondScreenPresentation(context, display, roleFor(display)).also { it.show(); current = it }
                 true
             } catch (e: Exception) {
                 // InvalidDisplayException (display taken by another presentation) or BadTokenException
@@ -102,9 +114,21 @@ class SecondScreenPresentation(context: Context, display: Display) :
             }
         }
 
-        fun hide() {
-            current?.dismiss()
+        internal fun close() {
+            val p = current ?: return
             current = null
+            try {
+                p.dismiss()
+            } catch (e: Exception) {
+                // Its window can already be gone with a removed display
+                Timber.w("Presentation dismiss failed: ${e.message}")
+            }
+        }
+
+        private fun roleFor(display: Display): ScreenRole {
+            val device = DeviceProfile.current.value
+            val mode = display.mode
+            return screenRoleFor(device.mainWidthPx, device.mainHeightPx, mode.physicalWidth, mode.physicalHeight)
         }
     }
 }

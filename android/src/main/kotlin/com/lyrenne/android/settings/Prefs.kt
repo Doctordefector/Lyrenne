@@ -2,7 +2,9 @@ package com.lyrenne.android.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.core.content.edit
+import com.lyrenne.android.hardware.DeviceProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,4 +58,18 @@ object Prefs {
 
     // Lights
     val glyphShow = Pref("glyphShow", true)
+
+    // Second screen
+    /**
+     * Put the deck on the other screen by itself when playback starts. On by default only on known
+     * dual-screen handhelds: elsewhere an extra display is usually a TV or a cast screen, where a
+     * deck appearing uninvited would be a surprise.
+     */
+    val deckAutoOpen = Pref("deckAutoOpen", DeviceProfile.isDualScreenModel(Build.MODEL.orEmpty()))
+    /** The deck page last swiped to, so it reopens where the listener left it. */
+    val deckPage = Pref("deckPage", 0)
+
+    // Playback
+    /** Lyrenne's own volume, 0..1, on top of the system's (and the Thor's bottom-screen gain). */
+    val playerVolume = Pref("playerVolume", 1f)
 }

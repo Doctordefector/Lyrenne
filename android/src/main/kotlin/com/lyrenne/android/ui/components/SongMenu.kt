@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -247,33 +248,73 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
     }
 }
 
-/** The download button for a whole album or playlist: download, progress, or done. */
+/**
+ * The download button for a whole album or playlist. Download asks first when it is more than a
+ * handful of songs; while it works the button is a progress ring with a stop square, and tapping it
+ * offers to stop; once everything is on the phone it offers to remove them. Nothing here needs a
+ * trip to Library, Downloads.
+ */
 @Composable
-fun CollectionDownloadButton(songs: List<Track>, modifier: Modifier = Modifier) {
+fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifier = Modifier, stillLoading: Boolean = false) {
     val context = LocalContext.current
     val done = Downloads.done.collectAsState().value.keys
     val active = Downloads.active.collectAsState().value.keys
     val state = com.lyrenne.android.download.DownloadRules.collectionState(songs.map { it.id }, done, active)
+    var ask by remember { mutableStateOf<String?>(null) }
+    val ids = songs.map { it.id }
+    val left = songs.count { it.id !in done }
     IconButton(
         onClick = {
-            when (state) {
-                is com.lyrenne.android.download.CollectionDownload.All -> context.say("All ${songs.size} songs are on this phone")
-                is com.lyrenne.android.download.CollectionDownload.Working -> context.say("Downloading. Library, Downloads shows progress")
-                else -> { Downloads.enqueue(songs); if (songs.isNotEmpty()) context.say("Downloading ${songs.size} songs") }
+            when {
+                state is com.lyrenne.android.download.CollectionDownload.Working -> ask = "stop"
+                state is com.lyrenne.android.download.CollectionDownload.All -> ask = "remove"
+                stillLoading -> context.say("Still loading the whole list, one moment")
+                left == 0 -> Unit
+                left >= CONFIRM_FROM -> ask = "download"
+                else -> { Downloads.enqueue(songs); context.say("Downloading $left ${if (left == 1) "song" else "songs"}") }
             }
         },
         modifier = modifier.size(48.dp),
     ) {
         when (state) {
-            is com.lyrenne.android.download.CollectionDownload.All -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = MaterialTheme.colorScheme.primary)
-            is com.lyrenne.android.download.CollectionDownload.Working -> CircularProgressIndicator(
-                progress = { state.doneShare.coerceAtLeast(0.04f) }, modifier = Modifier.size(24.dp),
-                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, strokeWidth = 2.5.dp,
-            )
+            is com.lyrenne.android.download.CollectionDownload.All -> Icon(Icons.Rounded.DownloadDone, "Downloaded. Tap to remove", tint = MaterialTheme.colorScheme.primary)
+            is com.lyrenne.android.download.CollectionDownload.Working -> Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { state.doneShare.coerceAtLeast(0.04f) }, modifier = Modifier.size(28.dp),
+                    color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, strokeWidth = 2.5.dp,
+                )
+                Icon(Icons.Rounded.Stop, "Downloading. Tap to stop", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+            }
             else -> Icon(Icons.Rounded.Download, "Download all", tint = MaterialTheme.colorScheme.onSurface)
         }
     }
+    when (ask) {
+        "download" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text("Download $left songs?") },
+            text = { Text("From $title. They download two at a time while you keep listening. Tap the download button again to stop.") },
+            confirmButton = { TextButton(onClick = { ask = null; Downloads.enqueue(songs) }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
+        )
+        "stop" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text("Stop downloading?") },
+            text = { Text("${songs.size - left} of ${songs.size} from $title are on the phone and stay there. The rest stop now.") },
+            confirmButton = { TextButton(onClick = { ask = null; Downloads.cancel(ids) }) { Text("Stop") } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Keep going") } },
+        )
+        "remove" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text("Remove these downloads?") },
+            text = { Text("The ${songs.size} songs from $title leave the phone and play from YouTube again.") },
+            confirmButton = { TextButton(onClick = { ask = null; Downloads.delete(ids) }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Keep") } },
+        )
+    }
 }
+
+/** Downloading this many songs or more asks first. */
+private const val CONFIRM_FROM = 10
 
 /** The ⋮ at the end of a row. */
 @Composable

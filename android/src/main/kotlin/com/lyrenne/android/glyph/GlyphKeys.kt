@@ -12,7 +12,9 @@ import kotlin.math.sqrt
  *
  * - **Kick zone**: low punches (kick, 808, bass stabs), found by spectral flux in 40 to 150 Hz.
  * - **Hit zone**: snare, clap and hat transients, flux in 1.5 to 12 kHz.
- * - **Vocal zone**: lit while someone sings, released when they stop.
+ * - **Vocal zone**: pulses with the words. Each sung syllable is a sudden rise in the centre of
+ *   the stereo image in the voice band's harmonic peaks, which drums do not make ([SyllableDetector]); a
+ *   sung note holds it while it rings, and it goes dark in the gaps and whenever nobody sings.
  *
  * Only the punchiest hits fire: a hit must beat its band's recent average by a wide margin
  * ([OnsetDetector]), the music must be near the loudest it has been lately (quiet verses and
@@ -31,7 +33,7 @@ class GlyphKeys(private val zones: Int) {
 
     private val low = OnsetDetector(k = 2.5f, minFlux = 4f, refractoryMs = 220)
     private val high = OnsetDetector(k = 3.0f, minFlux = 3f, refractoryMs = 160)
-    private val voice = VoiceDetector()
+    private val voice = SyllableDetector()
 
     private var loudPeak = START_PEAK_DB
     private var lastMs = Long.MIN_VALUE
@@ -95,7 +97,7 @@ class GlyphKeys(private val zones: Int) {
         }
 
         prevLowDb = f.lowDb
-        val voiceLevel = voice.step(if (frame != null) f.vocalDb else null, f.loudDb, dt)
+        val voiceLevel = voice.step(if (frame != null) f else null, nowMs, f.loudDb >= max(ABSOLUTE_GATE_DB, loudPeak - VOICE_GATE_DB))
 
         val out = IntArray(zones)
         if (beat != NONE) {
@@ -132,6 +134,8 @@ class GlyphKeys(private val zones: Int) {
         const val PEAK_DECAY_DB_PER_S = 0.4f
         /** Beats fire only within this much of the loudest the song has been lately... */
         const val RELATIVE_GATE_DB = 9f
+        /** Voices are often quieter than the drums around them, so their gate is wider. */
+        const val VOICE_GATE_DB = 18f
         /** ...and never below this, whatever the song. */
         const val ABSOLUTE_GATE_DB = -36f
 
@@ -199,61 +203,65 @@ class OnsetDetector(private val k: Float, private val minFlux: Float, private va
 }
 
 /**
- * Is someone singing? Follows [SpectralFrame.vocalDb] (centre-panned voice band against the rest)
- * against the song's own instrumental level: a floor that drops quickly whenever the voice band
- * thins out (between lines, in a breath) and climbs very slowly, so it settles on what the music
- * sounds like without a voice. Singing is the measure standing well above that floor for a moment;
- * it ends once it has sat back near the floor a little longer than a breath between words, so
- * fast rap reads as one held light rather than a flicker. Relative, so loud and quiet masters and
- * every genre are judged the same way.
+ * The vocal zone, syllable by syllable. A syllable is a jump in [SpectralFrame.voiceFlux]: the
+ * harmonic peaks of the centre voice band rising together. Drums lift that band as noise, not as
+ * peaks, so they barely register (measured on synthetic kicks and hats: no more than the noise
+ * bed under them). A struck syllable lights the zone at once; it stays lit
+ * while the note it started keeps ringing near the level it was struck at (a held word), and fades
+ * in about 100 ms when it stops, so the light follows the words instead of sitting on.
+ *
+ * Holding needs the syllable to have lifted the voice band. Without that rule a centred pad or
+ * organ under a stray transient would hold the light for as long as it played.
  */
-class VoiceDetector {
-    private var smooth = Float.NaN
-    private var floor = Float.NaN
-    private var aboveMs = 0L
-    private var belowMs = 0L
-    private var singing = false
+class SyllableDetector {
+    private val onsets = OnsetDetector(k = 1.8f, minFlux = 2.5f, refractoryMs = 110)
     private var level = 0f
+    private var struckAt = 0L
+    private var struckDb = SILENT_DB
+    private var canHold = false
+    private var prevVoiceDb = SILENT_DB
 
-    fun clear() { smooth = Float.NaN; floor = Float.NaN; aboveMs = 0; belowMs = 0; singing = false; level = 0f }
+    fun clear() { onsets.clear(); level = 0f; canHold = false; prevVoiceDb = SILENT_DB }
 
-    /** Brightness 0..1 for the vocal zone. [vocalDb] null means nothing played this frame. */
-    fun step(vocalDb: Float?, loudDb: Float, dtMs: Long): Float {
-        if (vocalDb == null || loudDb < SILENCE_DB) {
-            singing = false; aboveMs = 0
-            level *= FADE_OUT
-            return level.takeIf { it > 0.03f } ?: 0f.also { level = 0f }
+    /** Brightness 0..1. [f] null means nothing played; [gateOpen] is the song's loudness gate. */
+    fun step(f: SpectralFrame?, nowMs: Long, gateOpen: Boolean): Float {
+        if (f == null) {
+            level *= RELEASE
+            prevVoiceDb = SILENT_DB
+            return settle()
         }
-        smooth = if (smooth.isNaN()) vocalDb else smooth + SMOOTHING * (vocalDb - smooth)
-        floor = when {
-            floor.isNaN() -> smooth - 2f
-            smooth < floor -> floor + FLOOR_DOWN * (smooth - floor)
-            else -> floor + FLOOR_UP * (smooth - floor)
+        val present = f.vocalDb >= MIN_VOCAL_DB
+        val hit = onsets.offer(f.voiceFlux, nowMs, gateOpen && present)
+        if (hit > 0f) {
+            level = 1f
+            struckAt = nowMs
+            struckDb = f.voiceDb
+            canHold = f.voiceDb >= prevVoiceDb + LIFT_DB
+        } else if (level > 0f) {
+            val held = nowMs - struckAt
+            level = when {
+                held < FLASH_MS -> 1f
+                canHold && held < HOLD_MAX_MS && f.voiceDb >= struckDb - HOLD_DROP_DB -> HOLD_LEVEL
+                else -> level * RELEASE
+            }
         }
-        val presence = smooth - floor
-        if (presence >= ON_DB && smooth >= MIN_VOCAL_DB) { aboveMs += dtMs; belowMs = 0 }
-        else if (presence < OFF_DB) { belowMs += dtMs; aboveMs = 0 }
-        if (!singing && aboveMs >= ON_AFTER_MS) singing = true
-        if (singing && belowMs >= OFF_AFTER_MS) singing = false
+        prevVoiceDb = f.voiceDb
+        return settle()
+    }
 
-        val target = if (singing) 0.5f + 0.3f * ((presence - ON_DB) / 8f).coerceIn(0f, 1f) else 0f
-        level = if (target > level) level + (target - level) * FADE_IN else level * FADE_OUT
-        if (!singing && level < 0.03f) level = 0f
+    private fun settle(): Float {
+        if (level < 0.05f) level = 0f
         return level
     }
 
     companion object {
-        const val SMOOTHING = 0.3f
-        const val FLOOR_DOWN = 0.08f   // per frame: settles within a breath
-        const val FLOOR_UP = 0.0007f   // per frame: about 48 s, longer than any verse
-        const val ON_DB = 6f
-        const val OFF_DB = 3.5f
-        /** The centre voice band must carry at least this much against the rest at all. */
+        /** The centre voice band must carry at least this much against the rest of the mix. */
         const val MIN_VOCAL_DB = -15f
-        const val SILENCE_DB = -50f
-        const val ON_AFTER_MS = 200L
-        const val OFF_AFTER_MS = 350L
-        const val FADE_IN = 0.4f
-        const val FADE_OUT = 0.6f
+        const val LIFT_DB = 3f
+        const val FLASH_MS = 60L
+        const val HOLD_LEVEL = 0.75f
+        const val HOLD_DROP_DB = 4f
+        const val HOLD_MAX_MS = 2500L
+        const val RELEASE = 0.5f   // per ~33 ms frame: about 100 ms to dark
     }
 }

@@ -46,6 +46,8 @@ data class CollectionPage(
     val shelves: List<Shelf> = emptyList(),
     /** Title of the songs list when it is one section among others ("Top songs"). */
     val songsTitle: String? = null,
+    /** More pages of songs are still loading (a long playlist, Liked Music). */
+    val loadingMore: Boolean = false,
 )
 
 /** Where the current queue came from, for "Playing from" on the player. */
@@ -102,7 +104,12 @@ object Catalog {
     suspend fun search(query: String, filter: YouTube.SearchFilter): Result<List<Item>> =
         YouTube.search(query, filter).map { r -> r.items.mapNotNull(::toItem) }
 
-    suspend fun collection(c: Item.Collection): Result<CollectionPage> = when (c.kind) {
+    /**
+     * A collection page. A playlist (Liked Music included) is followed to its last page:
+     * [onUpdate] gets the page as each batch of songs arrives, so the list grows on screen
+     * instead of stopping at YouTube's first hundred.
+     */
+    suspend fun collection(c: Item.Collection, onUpdate: (CollectionPage) -> Unit = {}): Result<CollectionPage> = when (c.kind) {
         Item.Kind.Album -> YouTube.album(c.id).map { p ->
             CollectionPage(
                 title = p.album.title,
@@ -113,14 +120,29 @@ object Catalog {
                 songs = p.songs.map { s -> s.toTrack().let { if (it.artUrl == null) it.copy(artUrl = p.album.thumbnail) else it } },
             )
         }
-        Item.Kind.Playlist -> YouTube.playlist(c.id).map { p ->
-            CollectionPage(
+        Item.Kind.Playlist -> runCatching {
+            val p = YouTube.playlist(c.id).getOrThrow()
+            var token = p.songsContinuation ?: p.continuation
+            var anonymous = false
+            // The owner's view of a playlist with voting on stops at 100 songs with no next page,
+            // while the signed-out view pages normally (desktop issue #20)
+            if (token == null && p.songs.size >= 100) {
+                YouTube.playlist(c.id, anonymous = true).getOrNull()?.let { a -> a.songsContinuation ?: a.continuation }?.let { token = it; anonymous = true }
+            }
+            fun page(songs: List<SongItem>, more: Boolean) = CollectionPage(
                 title = p.playlist.title,
-                subtitle = listOfNotNull(p.playlist.author?.name, "${p.songs.size} songs").joinToString(" · "),
+                subtitle = listOfNotNull(p.playlist.author?.name, "${songs.size}${if (more) "+" else ""} songs").joinToString(" · "),
                 artUrl = p.playlist.thumbnail ?: c.artUrl,
                 round = false,
-                songs = p.songs.map { it.toTrack() },
+                songs = songs.map { it.toTrack() },
+                loadingMore = more,
             )
+            val all = Paging.all(
+                ListPage(p.songs, token), maxPages = MAX_PLAYLIST_PAGES,
+                fetch = { t -> YouTube.playlistContinuation(t, anonymous).getOrNull()?.let { ListPage(it.songs, it.continuation) } },
+                onProgress = { songs, more -> onUpdate(page(songs, more)) },
+            )
+            page(all.items, false)
         }
         Item.Kind.Artist -> YouTube.artist(c.id).map { p ->
             // The first section of songs is the artist's top songs; every other section (albums,
@@ -146,9 +168,17 @@ object Catalog {
     suspend fun suggestions(query: String): Result<List<String>> =
         YouTube.searchSuggestions(query).map { it.queries }
 
-    /** A library tab by its browse id: liked playlists, saved albums, followed artists. */
-    suspend fun library(browseId: String): Result<List<Item>> =
-        YouTube.library(browseId).map { p -> p.items.mapNotNull(::toItem) }
+    /** A library tab by its browse id (liked playlists, saved albums, followed artists), every page. */
+    suspend fun library(browseId: String): Result<List<Item>> = runCatching {
+        val first = YouTube.library(browseId).getOrThrow()
+        Paging.all(
+            ListPage(first.items, first.continuation), maxPages = 60,
+            fetch = { t -> YouTube.libraryContinuation(t).getOrNull()?.let { ListPage(it.items, it.continuation) } },
+        ).items.mapNotNull(::toItem)
+    }
+
+    /** About 20,000 songs: far past any real playlist, short of looping forever. */
+    private const val MAX_PLAYLIST_PAGES = 200
 
     val likedMusic = Item.Collection(Item.Kind.Playlist, "LM", "Liked Music", "Your likes", null)
 }

@@ -16,14 +16,30 @@ class GlyphKeysTest {
     private val frameMs = 33L
     private val rnd = Random(7)
 
-    private fun music(lowFlux: Float = 1.5f, highFlux: Float = 1.2f, vocalDb: Float = -8f, loudDb: Float = -12f, lowDb: Float = -20f) =
-        SpectralFrame(
-            lowFlux = lowFlux + rnd.nextGaussian().toFloat() * 0.4f,
-            highFlux = highFlux + rnd.nextGaussian().toFloat() * 0.4f,
-            lowDb = lowDb, highDb = -22f,
-            vocalDb = vocalDb + rnd.nextGaussian().toFloat() * 0.8f,
-            loudDb = loudDb,
-        )
+    private fun music(
+        lowFlux: Float = 1.5f, highFlux: Float = 1.2f, vocalDb: Float = -8f, loudDb: Float = -12f, lowDb: Float = -20f,
+        voiceFlux: Float = 1.0f, voiceDb: Float = -30f, airFlux: Float = 1.0f,
+    ) = SpectralFrame(
+        lowFlux = lowFlux + rnd.nextGaussian().toFloat() * 0.4f,
+        highFlux = highFlux + rnd.nextGaussian().toFloat() * 0.4f,
+        lowDb = lowDb, highDb = -22f,
+        vocalDb = vocalDb + rnd.nextGaussian().toFloat() * 0.8f,
+        voiceFlux = (voiceFlux + rnd.nextGaussian().toFloat() * 0.4f).coerceAtLeast(0f),
+        voiceDb = voiceDb + rnd.nextGaussian().toFloat() * 0.5f,
+        airFlux = (airFlux + rnd.nextGaussian().toFloat() * 0.4f).coerceAtLeast(0f),
+        loudDb = loudDb,
+    )
+
+    /** A sung syllable every [everyMs] from [fromMs] to [toMs]: a jump into a vowel [vowelMs] long. */
+    private fun singing(t: Long, fromMs: Long, toMs: Long, everyMs: Long = 400, vowelMs: Long = 200): SpectralFrame? {
+        if (t !in fromMs until toMs) return null
+        val into = (t - fromMs) % everyMs
+        return when {
+            into < frameMs -> music(voiceFlux = 8f, voiceDb = -16f, vocalDb = 1f)
+            into < vowelMs -> music(voiceDb = -16f, vocalDb = 1f)
+            else -> music(vocalDb = -2f)
+        }
+    }
 
     private class Lit(val kick: Boolean, val hit: Boolean, val voice: Boolean)
 
@@ -42,6 +58,8 @@ class GlyphKeysTest {
         lits.indices.filter { zone(lits[it]) && (it == 0 || !zone(lits[it - 1])) }
 
     private fun at(ms: Long) = (ms / frameMs).toInt()
+    /** The first frame at or after [ms]. */
+    private fun from(ms: Long) = ((ms + frameMs - 1) / frameMs).toInt()
 
     @Test
     fun everyPhoneGetsThreeDisjointZonesOnValidSegments() {
@@ -125,38 +143,66 @@ class GlyphKeysTest {
     }
 
     @Test
-    fun aSustainedVocalHoldsTheVocalZoneWhileSinging() {
-        // 3 s of band, 4 s with a singer (the centre voice band 9 dB up), 3 s of band
-        val frames = List(at(10000)) { i -> if (i in at(3000) until at(7000)) music(vocalDb = 1f) else music() }
+    fun theVocalZoneFlashesOnEverySyllableInTime() {
+        // 3 s of band, then a syllable every 400 ms for 4 s, each a 200 ms vowel
+        val frames = List(at(9000)) { i -> singing(i * frameMs, 3000, 7000) ?: music() }
         val lits = run(frames)
         assertTrue("dark before the singer", lits.take(at(3000)).none { it.voice })
-        assertTrue("lit within 600 ms and all the way through", (at(3600) until at(7000)).all { lits[it].voice })
-        assertTrue("released within 900 ms after", (at(7900) until at(10000)).none { lits[it].voice })
+        val starts = (0 until 10).map { from(3000 + it * 400L) }
+        starts.forEach { s -> assertTrue("lit on the syllable at frame $s", lits[s].voice) }
+        // Lit through each vowel, dark in the gap before the next word
+        starts.forEach { s ->
+            assertTrue(lits[s + at(150)].voice)
+            assertFalse("dark between words after frame $s", lits[s + at(350)].voice)
+        }
+        assertTrue("dark after the singer", (at(7400) until at(9000)).none { lits[it].voice })
     }
 
     @Test
-    fun fastRapReadsAsOneHeldLight() {
-        // Syllables 150 ms on, 100 ms between, for 4 s: one light, no flicker
-        val frames = List(at(8000)) { i ->
-            val t = i * frameMs
-            val inVerse = t in 2000 until 6000
-            if (inVerse && (t - 2000) % 250 < 150) music(vocalDb = 2f) else music()
+    fun aHeldWordHoldsTheLight() {
+        val frames = List(at(4000)) { i ->
+            when (val t = i * frameMs) {
+                in 1000 until 1000 + frameMs -> music(voiceFlux = 8f, voiceDb = -16f, vocalDb = 1f)
+                in 1000 until 2200 -> music(voiceDb = -16f, vocalDb = 1f)
+                else -> music().also { t }
+            }
         }
         val lits = run(frames)
-        val on = flashes(lits, Lit::voice)
-        assertEquals("one continuous light", 1, on.size)
-        assertTrue((at(2700) until at(6000)).all { lits[it].voice })
+        assertTrue("still lit 1 s into the note", lits[at(2000)].voice)
+        assertFalse("dark once it ends", lits[at(2400)].voice)
+    }
+
+    @Test
+    fun aSteadyCentredInstrumentNeverLightsTheVocalZone() {
+        // A centred organ or pad filling the voice band for 15 s: loud and centred, but no syllables
+        val frames = List(at(15000)) { music(vocalDb = 3f, voiceDb = -14f) }
+        assertTrue(run(frames).none { it.voice })
+    }
+
+    @Test
+    fun drumsAreNotWords() {
+        // Kicks and snares lift the voice band as noise, not harmonic peaks: measured through the
+        // analyzer they raise voiceFlux no higher than the bed under them (SpectrumTest)
+        val frames = List(at(8000)) { i ->
+            when {
+                i % at(500) == 0 -> music(lowFlux = 11f, lowDb = -10f, voiceFlux = 1.6f)
+                i % at(500) == at(250) -> music(highFlux = 9f, airFlux = 9f, voiceFlux = 1.6f)
+                else -> music()
+            }
+        }
+        val lits = run(frames)
+        assertTrue(lits.any { it.kick } && lits.any { it.hit })
+        assertTrue(lits.none { it.voice })
     }
 
     @Test
     fun neverAllThreeAtOnceAndBeatZonesTakeTurns() {
         val frames = List(at(12000)) { i ->
             val t = i * frameMs
-            val singing = t in 2000 until 10000
             when {
-                i % at(500) == 0 -> music(lowFlux = 11f, highFlux = 9f, lowDb = -10f, vocalDb = if (singing) 2f else -8f)
-                i % at(1000) == at(250) -> music(highFlux = 9f, vocalDb = if (singing) 2f else -8f)
-                else -> music(vocalDb = if (singing) 2f else -8f)
+                i % at(500) == 0 -> music(lowFlux = 11f, highFlux = 9f, lowDb = -10f)
+                i % at(1000) == at(250) -> music(highFlux = 9f)
+                else -> singing(t, 2000, 10000, everyMs = 330) ?: music()
             }
         }
         val lits = run(frames)

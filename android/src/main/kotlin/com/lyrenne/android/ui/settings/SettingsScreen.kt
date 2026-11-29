@@ -230,7 +230,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text("Lyrenne ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-                        Text("Made by Andre with love", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Made by Andrei with love", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

@@ -69,7 +69,9 @@ class SpectrumTest {
         val sung = analyse(FloatArray(len) { bandL[it] + voice[it] }, FloatArray(len) { bandR[it] + voice[it] })
         val bandVocal = band.map { it.vocalDb }.average()
         val sungVocal = sung.map { it.vocalDb }.average()
-        assertTrue("band $bandVocal dB, sung $sungVocal dB", sungVocal - bandVocal > 8)
+        // A gate only now (syllables do the detecting), and a sung fundamental under 300 Hz counts
+        // as "the rest", so the step is modest
+        assertTrue("band $bandVocal dB, sung $sungVocal dB", sungVocal - bandVocal > 3)
     }
 
     @Test
@@ -92,6 +94,41 @@ class SpectrumTest {
         }
         val flashes = lit.indices.count { lit[it] && (it == 0 || !lit[it - 1]) }
         assertTrue("$flashes kick flashes for ${kickTimes.size} kicks", flashes in kickTimes.size - 1..kickTimes.size)
+    }
+
+    @Test
+    fun samplesToFlashesWordsLightTheVocalZoneAndDrumsDoNot() {
+        val len = seconds(6.0)
+        val rnd = Random(11)
+        val l = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.02f }
+        val r = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.02f }
+        // Drums all the way through
+        (1..11).map { it * 0.5 }.forEach { addKick(l, seconds(it)); addKick(r, seconds(it)) }
+        (1..11).map { it * 0.5 + 0.25 }.forEach { val h = FloatArray(len); addHat(h, seconds(it), rnd, 0.2f); for (i in 0 until len) { l[i] += h[i]; r[i] += h[i] } }
+        // Words from 3 s: a centred 200 Hz voice, a syllable every 400 ms, each 250 ms long
+        val words = (0 until 7).map { 3.0 + it * 0.4 }
+        words.forEach { start -> addSyllable(l, r, seconds(start), seconds(0.25)) }
+
+        val keys = GlyphKeys(36)
+        val voice = analyse(l, r).chunked(3).mapIndexed { i, chunk ->
+            val out = keys.step(AudioTap.fold(chunk), i * 35L)
+            keys.keys.voice.any { out[it] > 0 }
+        }
+        val frameOf = { s: Double -> (s * 1000 / 35).toInt() }
+        assertTrue("no voice before the words", voice.take(frameOf(2.9)).none { it })
+        val lit = words.count { w -> (frameOf(w)..frameOf(w + 0.15)).any { voice.getOrElse(it) { false } } }
+        assertTrue("$lit of ${words.size} syllables lit the vocal zone", lit >= words.size - 1)
+    }
+
+    /** A sung syllable, the same in both channels (centre): 200 Hz and harmonics, fast attack. */
+    private fun addSyllable(l: FloatArray, r: FloatArray, at: Int, length: Int) {
+        for (i in 0 until length) {
+            if (at + i >= l.size) break
+            val t = i.toDouble() / rate
+            val env = minOf(1.0, t / 0.01) * minOf(1.0, (length - i).toDouble() / (rate * 0.03))
+            val v = (env * (1..12).sumOf { h -> sin(2 * PI * 200 * h * t) / h } * 0.12).toFloat()
+            l[at + i] += v; r[at + i] += v
+        }
     }
 
     /** A kick: a pitch drop from 120 to 50 Hz over a fast decay. */

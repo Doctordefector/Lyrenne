@@ -93,7 +93,19 @@ object Downloads {
         pump()
     }
 
-    fun cancelAll() = _active.value.keys.toList().forEach(::cancel)
+    /** Stops several at once: one save, one sweep. */
+    fun cancel(ids: Collection<String>) {
+        val set = ids.toSet()
+        synchronized(lock) {
+            set.forEach { jobs.remove(it)?.cancel() }
+            _active.value = _active.value - set
+            save()
+        }
+        dir.listFiles { f -> f.name.endsWith(".part") && f.name.substringBeforeLast('-') in set }?.forEach { it.delete() }
+        pump()
+    }
+
+    fun cancelAll() = cancel(_active.value.keys.toList())
 
     fun retry(id: String) {
         synchronized(lock) {
@@ -121,7 +133,18 @@ object Downloads {
         File(song.path).delete()
     }
 
-    fun deleteAll() = _done.value.keys.toList().forEach(::delete)
+    /** Deletes several downloaded songs: one save. */
+    fun delete(ids: Collection<String>) {
+        val gone = synchronized(lock) {
+            val g = ids.mapNotNull { _done.value[it] }
+            _done.value = _done.value - ids.toSet()
+            save()
+            g
+        }
+        gone.forEach { File(it.path).delete() }
+    }
+
+    fun deleteAll() = delete(_done.value.keys.toList())
 
     fun bytesUsed(): Long = _done.value.values.sumOf { it.bytes }
 

@@ -175,7 +175,7 @@ fun MadeBy(loadingMore: Boolean = false) {
             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), modifier = Modifier.size(28.dp),
         )
         Spacer(Modifier.height(8.dp))
-        Text("Made by Andre with love", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Made by Andrei with love", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -456,7 +456,7 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
     var error by remember(item.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(item.id) {
         val started = System.currentTimeMillis()
-        Catalog.collection(item).onSuccess { p ->
+        Catalog.collection(item) { page = it }.onSuccess { p ->
             page = p
             // Liked Music is where the phone learns which songs are liked
             if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.learn(p.songs.map { it.id }, started)
@@ -493,6 +493,13 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
                     trailing = t.durationMs.takeIf { it > 0 }?.let(::formatTime))
             }
         }
+        if (p?.loadingMore == true) item(key = "loadingMore") {
+            Row(Modifier.fillMaxWidth().padding(LyrenneTokens.gutter), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Loading the rest, ${p.songs.size} so far", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         p?.shelves?.forEachIndexed { i, shelf ->
             item(key = "artistShelf$i") {
                 Spacer(Modifier.height(LyrenneTokens.sectionGap))
@@ -511,7 +518,7 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) 
     ) {
         val songs: List<Track> = p?.songs.orEmpty()
         if (p?.round != true) {
-            com.lyrenne.android.ui.components.CollectionDownloadButton(songs)
+            com.lyrenne.android.ui.components.CollectionDownloadButton(songs, p?.title ?: title, stillLoading = p?.loadingMore == true)
             Spacer(Modifier.width(8.dp))
         }
         IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.play(songs.shuffled(), 0, p?.title ?: title) }, modifier = Modifier.size(48.dp)) {
@@ -539,8 +546,8 @@ private fun TitleRow(title: String) {
 @Composable
 private fun CompactActions(p: CollectionPage) {
     Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${p.songs.size} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        com.lyrenne.android.ui.components.CollectionDownloadButton(p.songs)
+        Text("${p.songs.size}${if (p.loadingMore) "+" else ""} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        com.lyrenne.android.ui.components.CollectionDownloadButton(p.songs, p.title, stillLoading = p.loadingMore)
         IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.play(p.songs.shuffled(), 0, p.title) }) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }

@@ -53,7 +53,10 @@ class DownloadService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_ALL) Downloads.cancelAll()
+        return START_NOT_STICKY
+    }
 
     override fun onDestroy() {
         scope.cancel()
@@ -69,11 +72,16 @@ class DownloadService : Service() {
         .setOngoing(true)
         .setSilent(true)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .addAction(
+            0, "Cancel all",
+            PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL_ALL), PendingIntent.FLAG_IMMUTABLE),
+        )
         .build()
 
     companion object {
         private const val CHANNEL = "downloads"
         private const val ID = 4201
+        private const val ACTION_CANCEL_ALL = "com.lyrenne.android.CANCEL_DOWNLOADS"
         @Volatile private var running = false
 
         /**

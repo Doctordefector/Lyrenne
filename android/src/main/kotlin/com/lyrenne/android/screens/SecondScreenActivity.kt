@@ -29,8 +29,23 @@ class SecondScreenActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PlayerHub.connect(applicationContext)
         val role = roleOfThisDisplay()
+        // Never takes key focus: on a handheld with per-display focus a focusable window here
+        // would pull the controller away from the game on the other screen at the first tap.
+        // The deck's own Close and Back-to-main buttons replace the Back key it then cannot get.
+        window.addFlags(
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        )
+        val actions = com.lyrenne.android.screens.deck.DeckActions(
+            close = { finish() },
+            backToMain = { com.lyrenne.android.screens.deck.openMainOnPrimary(this); finish() },
+        )
         setContent {
-            LyrenneTheme { SecondScreenContent(role, Modifier.fillMaxSize()) }
+            LyrenneTheme {
+                androidx.compose.runtime.CompositionLocalProvider(com.lyrenne.android.screens.deck.LocalDeckActions provides actions) {
+                    SecondScreenContent(role, Modifier.fillMaxSize())
+                }
+            }
         }
     }
 

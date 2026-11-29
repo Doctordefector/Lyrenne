@@ -57,7 +57,18 @@ class SecondScreenPresentation(context: Context, display: Display, private val r
             setViewTreeLifecycleOwner(this@SecondScreenPresentation)
             setViewTreeSavedStateRegistryOwner(this@SecondScreenPresentation)
             setContent {
-                LyrenneTheme { SecondScreenContent(role, Modifier.fillMaxSize()) }
+                val actions = com.lyrenne.android.screens.deck.DeckActions(
+                    close = { com.lyrenne.android.screens.deck.DeckPresenter.hideManually() },
+                    backToMain = {
+                        com.lyrenne.android.screens.deck.openMainOnPrimary(context)
+                        com.lyrenne.android.screens.deck.DeckPresenter.hideManually()
+                    },
+                )
+                LyrenneTheme {
+                    androidx.compose.runtime.CompositionLocalProvider(com.lyrenne.android.screens.deck.LocalDeckActions provides actions) {
+                        SecondScreenContent(role, Modifier.fillMaxSize())
+                    }
+                }
             }
         }
         setContentView(view)

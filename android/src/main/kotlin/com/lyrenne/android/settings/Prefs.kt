@@ -65,7 +65,8 @@ object Prefs {
      * dual-screen handhelds: elsewhere an extra display is usually a TV or a cast screen, where a
      * deck appearing uninvited would be a surprise.
      */
-    val deckAutoOpen = Pref("deckAutoOpen", DeviceProfile.isDualScreenModel(Build.MODEL.orEmpty()))
+    // Off by default: testers found a deck appearing by itself confusing. Settings turns it on
+    val deckAutoOpen = Pref("deckAutoOpen", false)
     /** The deck page last swiped to, so it reopens where the listener left it. */
     val deckPage = Pref("deckPage", 0)
 

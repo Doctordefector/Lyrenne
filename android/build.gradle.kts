@@ -1,3 +1,5 @@
+import java.util.Properties
+
 // Lyrenne for Android. Its own app with its own UI: it shares only the UI-less vendored modules
 // (innertube, lrclib, kugou, betterlyrics) and Lyrenne's own platform-free desktop code, never
 // upstream's `app/`. See android/README.md for the plan and the hardware features.
@@ -10,7 +12,18 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val lyrenneAndroidVersion = "0.1.0"
+val lyrenneAndroidVersion = "0.2.0"
+val lyrenneAndroidVersionCode = 2
+
+// The release key. Updates (Obtainium, the in-app updater) install only over an app signed with
+// the same key, so every release must use this one; never generate a second. It lives outside
+// the repo: ~/.lyrenne/android-release.properties (storeFile, storePassword, keyAlias,
+// keyPassword), or LYRENNE_ANDROID_SIGNING pointing at such a file (CI). Without it a release
+// build falls back to the debug key, fine for local testing, never for a published release.
+val releaseSigning = (System.getenv("LYRENNE_ANDROID_SIGNING")?.let { file(it) }
+    ?: file("${System.getProperty("user.home")}/.lyrenne/android-release.properties"))
+    .takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 // Lyrenne's own desktop code that has no desktop dependency, shared file by file. A Sync task
 // copies the listed files into build/ so the desktop sources stay where they are and the desktop
@@ -52,16 +65,23 @@ android {
         // 26 keeps older handhelds (Retroid, Odin 1) in; java.time is native from here
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
+        versionCode = lyrenneAndroidVersionCode
         versionName = lyrenneAndroidVersion
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) create("release") {
+            storeFile = file(releaseSigning.getProperty("storeFile"))
+            storePassword = releaseSigning.getProperty("storePassword")
+            keyAlias = releaseSigning.getProperty("keyAlias")
+            keyPassword = releaseSigning.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Test builds only: signed with the local debug key so a release build (smooth, unlike
-            // Compose debug builds) installs on a test device. A real release gets its own key.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseSigning != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 

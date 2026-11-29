@@ -142,6 +142,7 @@ private fun DeckHeader(now: NowPlaying) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        DeckButtons()
     }
 }
 

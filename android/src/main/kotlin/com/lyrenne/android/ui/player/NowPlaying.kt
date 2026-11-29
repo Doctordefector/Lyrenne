@@ -137,9 +137,24 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
     if (!pane) BackHandler { if (fullLyrics) fullLyrics = false else onClose() }
     Box(modifier.fillMaxSize()) {
         ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
-        AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
-            if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
-            else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Wider than tall and not the tablet pane: the same side-by-side player as the deck,
+            // so Lyrenne looks one way on every landscape screen, the Thor's two included
+            if (!pane && maxWidth > maxHeight) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Lit, modifier = Modifier.size(32.dp)) }
+                        val from by PlaySource.label
+                        if (from.isNotBlank()) Text("Playing from $from", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    SideBySidePlayer(now, Modifier.weight(1f).fillMaxWidth())
+                }
+            } else {
+                AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
+                    if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
+                    else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true })
+                }
+            }
         }
     }
 }

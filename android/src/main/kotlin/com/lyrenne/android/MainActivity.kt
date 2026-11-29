@@ -3,17 +3,22 @@ package com.lyrenne.android
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import com.lyrenne.android.auth.AccountStore
 import com.lyrenne.android.auth.SignInActivity
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.screens.SecondScreenActivity
 import com.lyrenne.android.screens.SecondScreenPresentation
 import com.lyrenne.android.ui.AppShell
+import com.lyrenne.android.ui.mix.MixSheet
+import com.lyrenne.android.ui.settings.EqualizerScreen
 import com.lyrenne.android.ui.theme.LyrenneTheme
+import com.lyrenne.android.update.Updater
 import com.metrolist.innertube.YouTube
 
 class MainActivity : ComponentActivity() {
@@ -26,12 +31,16 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         PlayerHub.connect(applicationContext)
+        Updater.checkInBackground()
         setContent {
             LyrenneTheme {
                 AppShell(
                     signedIn = signedIn.value,
                     onSignIn = { startActivity(Intent(this, SignInActivity::class.java)) },
-                    onSecondScreen = ::toggleSecondScreen,
+                    onSignOut = ::signOut,
+                    onSecondScreen = ::moveToOtherScreen,
+                    equalizer = { onBack -> EqualizerScreen(onBack) },
+                    mixSheet = { onDismiss -> MixSheet(onDismiss) },
                 )
             }
         }
@@ -44,14 +53,30 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Presentation first: it never takes the gamepad from a game on the other screen. A full
-     * Activity only when the display refuses it (an emulator already owns it).
+     * Forget the account on this device: the stored cookie, the live one, and the WebView's own
+     * cookie jar, or the next sign-in would silently reuse the old session.
      */
-    private fun toggleSecondScreen(displayId: Int) {
-        val host = if (Build.VERSION.SDK_INT >= 31) applicationContext else this
-        when {
-            SecondScreenPresentation.isShowing -> SecondScreenPresentation.hide()
-            !SecondScreenPresentation.show(host, displayId) -> SecondScreenActivity.open(this, displayId)
+    private fun signOut() {
+        AccountStore.save(this, null)
+        YouTube.cookie = null
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        signedIn.value = false
+    }
+
+    /**
+     * Moves Lyrenne to the other screen: the deck opens there as an activity of its own and this
+     * one steps back, leaving the main screen to a game. An activity, not an overlay, because a
+     * handheld like the AYN Thor attributes sound to the screen an app's activity is on, which is
+     * what lets the bottom screen's volume control the music. Falls back to the overlay when the
+     * display refuses an activity.
+     */
+    private fun moveToOtherScreen(displayId: Int) {
+        if (SecondScreenActivity.open(this, displayId)) {
+            moveTaskToBack(true)
+            return
         }
+        val host = if (Build.VERSION.SDK_INT >= 31) applicationContext else this
+        SecondScreenPresentation.show(host, displayId)
     }
 }

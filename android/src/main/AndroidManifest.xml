@@ -47,7 +47,6 @@
         <activity
             android:name=".screens.SecondScreenActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
             android:resizeableActivity="true"

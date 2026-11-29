@@ -1,0 +1,119 @@
+# Lyrenne for Android
+
+Lyrenne's own Android app. Not a Metrolist fork: no code, screens, layout or strings from
+upstream's `app/`. It shares only what the desktop already shares (the UI-less innertube, lrclib,
+kugou and betterlyrics modules) plus Lyrenne's own desktop code, file by file
+(`syncSharedSources` in `build.gradle.kts`; today that is `LyricsParser`). Same palette as the
+desktop: bronze on warm near-black.
+
+The pitch: **the music app for weird hardware.** Phones with lights on the back, handhelds with two
+screens, foldables, e-ink. Mainstream players ignore all of it.
+
+## Build
+
+```
+# once: Android SDK (platform 36, build-tools 36.0.0), and a local.properties with sdk.dir
+./gradlew :android:fetchGlyphSdk      # optional: Nothing's Glyph SDK (not committed, see below)
+./gradlew :android:assembleDebug      # android/build/outputs/apk/debug/android-debug.apk
+./gradlew :android:testDebugUnitTest
+```
+
+The module is opt-in (`settings.gradle.kts`): it is included only when `local.properties` names an
+SDK or `LYRENNE_ANDROID=1`. GitHub runners all set `ANDROID_HOME`, and the desktop workflows must
+configure exactly as before.
+
+## What is built (0.1.0)
+
+| Piece | Where |
+|---|---|
+| Playback: Media3 ExoPlayer in a MediaSessionService, streams resolved lazily per item (`lyrenne://song/<id>`), same client chain and one-byte check as the desktop | `playback/` |
+| One shared player state for every surface (phone, second screen, lights) | `PlayerHub` |
+| Search and play, sign in through a WebView (cookie kept in plain text, the desktop's rule) | `MainActivity`, `auth/` |
+| Synced lyrics, desktop parser, tap a line to seek | `lyrics/`, `ui/Surfaces.kt` |
+| Wide layout (landscape handheld, tablet, open foldable): search beside a lyrics deck | `MainActivity` |
+| **Second screen**: the deck on a handheld's other display, as a non-focusable Presentation so the game keeps the controller; Activity fallback when the display is taken | `screens/` |
+| **No audio focus on dual-screen handhelds**, so the game's sound keeps playing | `PlaybackService` |
+| **Glyph light show**: strips pulse with bass and fill with song progress; Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/`, `src/nothing/` |
+| **Audio tap**: our own decoded PCM through a TeeAudioProcessor, three bands plus beat, latency compensated. No microphone permission | `audio/AudioTap.kt` |
+
+Not yet verified on real hardware: no Thor, Nothing phone or foldable has run this yet.
+
+## Can we build the ideas? (researched 2026-11-29)
+
+### AYN Thor bottom screen: yes, with standard APIs
+- The bottom screen (3.92", 1240x1080) is an ordinary secondary display with `FLAG_PRESENTATION`
+  ("Screen-2", id 4 today; match by name and flags, never id). Android 13. No AYN SDK exists.
+- Emulators (Azahar, melonDS) use exactly what we use: a `Presentation` with
+  `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL`. The Thor runs per-display focus, so a normal
+  Activity on the bottom screen steals the gamepad when touched; the Presentation does not.
+- Users can already pin any app to a screen (long-press, Screen Launch), so Lyrenne on the bottom
+  screen works even without our code. Our extra: game on top keeps focus, sound and controller.
+- Known Thor quirks to handle:
+  - **Separate bottom-screen volume.** AYN applies its own gain (`secondary_screen_volume_level`,
+    0 to 15) to apps shown on the bottom screen; the volume keys do not change it. Needs a
+    Lyrenne volume slider on the deck, or Shizuku to link it.
+  - **Audio focus**: a music app on the bottom screen silences the game. Handled (no focus on
+    dual-screen handhelds).
+  - One presentation per display: if an emulator owns the bottom screen, we fall back.
+- Same code covers the AYANEO Pocket DS, Retroid Pocket Duo and the Retroid dual-screen add-on.
+  Note the Pocket DS and the add-on make the *bottom* screen primary, so "other screen" is the top.
+
+### Nothing Glyphs: yes, better than expected
+- Glyph Developer Kit 2.0 is one AAR for strips and matrix. **No API key needed on Android 16+**
+  (Nothing OS 4); `NothingKey=test` stays in the manifest as recommended.
+- `setFrameColors(int[])` sets every zone's brightness (0 to 4095), no throttle (one dev measured
+  ~2000 updates/s). Real audio-reactive lighting at 30 to 60 fps works.
+- Phone (3) matrix 25x25 (and Phone (4a) Pro 13x13): `setAppMatrixFrame` from a normal app, or a
+  **Glyph Toy** (a service the user picks with the Glyph Button; long-press and AOD events).
+- Our edge over Nothing's own visualiser: it uses Android's Visualizer (8-bit, ~20 fps, "feels
+  random"); we read our own full-quality audio, and since we have the track we can even
+  precompute it so the same song always lights the same way.
+- **License caveat (needs your call):** Nothing's SDK license bans commercial use without
+  permission and bans redistributing the AAR. Lyrenne is free, and the AAR is fetched at build
+  time, never committed. But GPL-3 plus a proprietary AAR inside the APK is a grey area. Options:
+  ship it as is (what other GPL apps like ViMusic do), ask GDKsupport@nothing.tech, or keep the
+  Glyph build a separate download.
+
+### Game on top, music on the bottom: yes
+That is the Presentation above plus the audio-focus rule. Ideas for the bottom screen while
+gaming: lyrics, a big skip/like pad, a queue you can thumb through, a visualiser, "what is this
+song" recognition, a sleep timer for late sessions.
+
+## Ambitious extras worth doing (ranked by wow per effort)
+1. **Lyrics as a Live Update** (Android 16+): the current line on the lock screen and as a status
+   bar chip. Media notifications are excluded from Live Updates and Play policy discourages this,
+   so mainstream apps cannot. We are not on Play. Small.
+2. **Status bar lyrics on rooted phones**: Lyricon provider SDK, SuperLyricApi, Lyric Getter. One
+   integration reaches every LSPosed status-bar-lyrics module. Small.
+3. **Foldable tabletop mode**: half-fold the phone, lyrics above the hinge, controls below.
+   Jetpack WindowManager `FoldingFeature`. Small.
+4. **Lyrics over games without a second screen**: picture-in-picture lyrics window (no
+   permission) and a quick-settings tile to toggle it. Small to medium.
+5. **Full gamepad / D-pad navigation**: every handheld, plus Google TV, keyboard phones (Clicks
+   Communicator), car rotary knobs. Medium, and it unlocks a lot.
+6. **Galaxy Z Flip cover-screen lyrics widget** (`display="sub_screen"`). Small to medium.
+7. **E-ink mode** (Boox, Bigme, Mudita Kompakt): black on white, no animation, lyrics that step
+   line by line. Small to medium.
+8. **Glyph Toy for Phone (3)**: "Lyrenne" in the Glyph Button carousel; cover art, scrolling
+   title, long-press to skip, AOD now-playing icon. Small, on top of what exists.
+9. **Quest / Galaxy XR panel**: no Play services dependency, device-code login, pairs with
+   Lyrenne VR. Small.
+10. **Lyrenne Link from the phone**: the desktop's LAN remote and OBS overlay protocol, so the
+    phone remotes the PC and the PC's overlay can show the phone's song. Medium.
+
+Not worth it now: Android Automotive (Play only), Xiaomi HyperIsland (needs Xiaomi approval),
+Wear OS app (system media controls already reach the watch), bit-perfect USB (YouTube audio is
+lossy anyway), Chromecast (needs Play services).
+
+**Heads-up on distribution:** Google's developer verification goes global in January 2027.
+Unverified apps still install through a slower "advanced flow" or ADB; F-Droid leans on
+reproducible builds. Worth registering as a developer early, or planning F-Droid properly.
+
+## Roadmap
+1. **Playable daily driver**: Home feed, library sync, queue screen, downloads, settings, the
+   desktop's five-provider lyrics chain (move `LyricsManager` into the shared list).
+2. **Hardware wave 1** (on real devices): Thor deck with its own volume slider and big buttons,
+   Glyph Toy, foldable tabletop, Live Update lyrics.
+3. **Shared core**: once more than a handful of desktop files are shared, move them into a
+   `core` module both apps depend on (Listen Together, Mix, Rewind, Link protocol).
+4. **Hardware wave 2**: gamepad navigation, PiP lyrics, cover-screen widget, e-ink, XR.

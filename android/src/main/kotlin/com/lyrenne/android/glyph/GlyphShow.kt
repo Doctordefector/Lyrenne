@@ -1,0 +1,156 @@
+package com.lyrenne.android.glyph
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.core.graphics.scale
+import com.lyrenne.android.audio.AudioTap
+import com.lyrenne.android.audio.Levels
+import com.lyrenne.android.playback.NowPlaying
+import com.lyrenne.android.playback.PlayerHub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/**
+ * What Lyrenne needs from a phone's back lights. The Nothing implementation lives in the
+ * `nothing` source set, compiled only when the Glyph SDK has been fetched (its license forbids
+ * committing the AAR), and is found by name so the rest of the app never links against it.
+ */
+interface GlyphLights {
+    /** Connects; [onReady] runs once the lights can be driven. False when this phone has none. */
+    fun connect(onReady: () -> Unit): Boolean
+    /** Number of strip zones (0 on a matrix-only phone). */
+    val stripZones: Int
+    /** Matrix side length (0 when there is no matrix). */
+    val matrixSize: Int
+    /** One brightness per zone, 0..4095. */
+    fun showStrip(levels: IntArray)
+    /** matrixSize x matrixSize brightness values, 0..255, row-major. */
+    fun showMatrix(pixels: IntArray)
+    /** Hands the lights back to the system (notifications, Nothing's own effects). */
+    fun release()
+    fun disconnect()
+}
+
+/**
+ * The light show: drives a Nothing phone's Glyphs from Lyrenne's playback at 30 fps while music
+ * plays, and lets go of them the moment it pauses, so Nothing OS gets its lights back for
+ * notifications. Strip phones pulse with the beat, the long strip fills with the song; the
+ * Phone (3) matrix shows the cover breathing with the bass and a progress ring around it.
+ */
+object GlyphShow {
+    private const val FRAME_MS = 33L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var lights: GlyphLights? = null
+    private var loop: Job? = null
+    @Volatile private var art: IntArray? = null
+
+    fun start(context: Context) {
+        if (lights != null || android.os.Build.VERSION.SDK_INT < 33) return
+        val impl = runCatching {
+            Class.forName("com.lyrenne.android.glyph.NothingGlyphLights")
+                .getConstructor(Context::class.java)
+                .newInstance(context.applicationContext) as GlyphLights
+        }.getOrNull() ?: return
+        if (!impl.connect { follow(context) }) return
+        lights = impl
+        Timber.i("Glyph lights: ${impl.stripZones} zones, matrix ${impl.matrixSize}")
+    }
+
+    fun stop() {
+        loop?.cancel()
+        lights?.run { release(); disconnect() }
+        lights = null
+    }
+
+    private fun follow(context: Context) {
+        scope.launch {
+            PlayerHub.state.distinctUntilChangedBy { it.track?.id }.collect { now ->
+                art = now.track?.artUrl?.let { loadArt(context, it) }
+            }
+        }
+        scope.launch {
+            PlayerHub.state.distinctUntilChangedBy { it.isPlaying }.collect { now ->
+                loop?.cancel()
+                if (now.isPlaying) loop = scope.launch { render() } else lights?.release()
+            }
+        }
+    }
+
+    private suspend fun render() {
+        val l = lights ?: return
+        val start = System.nanoTime()
+        while (scope.isActive) {
+            val now = PlayerHub.state.value
+            val levels = AudioTap.audible()
+            val t = (System.nanoTime() - start) / 1e9f
+            if (l.stripZones > 0) l.showStrip(stripFrame(l.stripZones, levels, now))
+            if (l.matrixSize > 0) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
+            delay(FRAME_MS)
+        }
+    }
+
+    /** Zones split in three bands along the strip; the last third doubles as song progress. */
+    fun stripFrame(zones: Int, levels: Levels, now: NowPlaying): IntArray {
+        val progress = if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f
+        return IntArray(zones) { i ->
+            val f = i.toFloat() / zones
+            val v = when {
+                f < 0.34f -> maxOf(levels.bass, levels.beat)
+                f < 0.67f -> levels.mid
+                else -> if ((f - 0.67f) / 0.33f <= progress) 0.35f + 0.65f * levels.treble else 0.04f
+            }
+            (v.coerceIn(0f, 1f) * 4095).toInt()
+        }
+    }
+
+    /** Cover art pulsing with the bass, inside a progress ring traced around the edge. */
+    fun matrixFrame(size: Int, levels: Levels, now: NowPlaying, art: IntArray?, t: Float): IntArray {
+        val progress = if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f
+        val c = (size - 1) / 2f
+        val gain = 0.45f + 0.55f * maxOf(levels.bass, levels.beat)
+        return IntArray(size * size) { idx ->
+            val x = idx % size
+            val y = idx / size
+            val r = hypot(x - c, y - c)
+            if (r > c - 0.5f) {
+                // Ring: lit up to the song's position, clockwise from 12 o'clock
+                val a = ((atan2((x - c).toDouble(), (c - y).toDouble()) + 2 * PI) % (2 * PI)) / (2 * PI)
+                if (a <= progress) 255 else 18
+            } else {
+                val base = art?.getOrNull(idx) ?: ((0.5f + 0.5f * kotlin.math.sin(t * 2 + r)) * 60).toInt()
+                (base * gain).toInt().coerceIn(0, 255)
+            }
+        }
+    }
+
+    private suspend fun loadArt(context: Context, url: String): IntArray? {
+        val size = lights?.matrixSize?.takeIf { it > 0 } ?: return null
+        return runCatching {
+            val loader = coil3.SingletonImageLoader.get(context)
+            val result = loader.execute(coil3.request.ImageRequest.Builder(context).data(url).build())
+            val bmp = (result.image as? coil3.BitmapImage)?.bitmap ?: return null
+            luminance(bmp.copy(Bitmap.Config.ARGB_8888, false).scale(size, size))
+        }.getOrNull()
+    }
+
+    private fun luminance(bmp: Bitmap): IntArray {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        return IntArray(px.size) {
+            val p = px[it]
+            val lum = 0.299f * ((p shr 16) and 255) + 0.587f * ((p shr 8) and 255) + 0.114f * (p and 255)
+            // Stretch contrast: LEDs read mid-greys as "off"
+            ((lum / 255f).let { v -> v * v * (3 - 2 * v) } * 255).toInt()
+        }
+    }
+}

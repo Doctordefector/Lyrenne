@@ -111,3 +111,6 @@ app/src/main/cpp/coverart/
 
 # Bundled ffmpeg — fetched at build time by :desktop:fetchFfmpeg (114MB, exceeds GitHub file limit)
 desktop/resources/windows-x64/ffmpeg/
+
+# Nothing Glyph SDK: fetched by :android:fetchGlyphSdk, its license forbids redistribution
+android/libs/

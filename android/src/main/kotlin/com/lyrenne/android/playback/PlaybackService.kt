@@ -1,0 +1,92 @@
+package com.lyrenne.android.playback
+
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import android.content.Context
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import com.lyrenne.android.audio.AudioTap
+import com.lyrenne.android.glyph.GlyphShow
+import com.lyrenne.android.hardware.DeviceProfile
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The one player. Media items carry `lyrenne://song/<videoId>`; the stream is resolved only when
+ * ExoPlayer actually opens the item, on its loader thread, so a long queue costs nothing up front.
+ * A resolved URL is reused for 30 minutes (YouTube's expire after about 6 hours).
+ */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private val resolved = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    override fun onCreate() {
+        super.onCreate()
+        val upstream = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(OkHttpClient()))
+        val resolving = ResolvingDataSource.Factory(upstream) { spec ->
+            val id = videoIdOf(spec.uri) ?: return@Factory spec
+            val now = System.currentTimeMillis()
+            val url = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
+                ?: runBlocking { StreamResolver.resolve(id) }?.also { resolved[id] = it to now }
+                ?: throw IOException("No playable stream for $id")
+            spec.withUri(Uri.parse(url))
+        }
+        // Our own decoded audio is copied to AudioTap, which is what the Glyph lights dance to
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(TeeAudioProcessor(AudioTap)))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                // On a dual-screen handheld the music usually plays beside a game on the other
+                // screen. Taking audio focus there pauses or mutes the game, which is the clash Thor
+                // owners report with YouTube on the bottom screen, so Lyrenne mixes in instead.
+                /* handleAudioFocus = */ !DeviceProfile.current.value.isDualScreenHandheld,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        session = MediaSession.Builder(this, player).build()
+        if (DeviceProfile.current.value.isNothing) GlyphShow.start(this)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        GlyphShow.stop()
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    companion object {
+        fun uriFor(videoId: String): Uri = Uri.parse("lyrenne://song/$videoId")
+        fun videoIdOf(uri: Uri): String? =
+            if (uri.scheme == "lyrenne" && uri.host == "song") uri.lastPathSegment else null
+    }
+}

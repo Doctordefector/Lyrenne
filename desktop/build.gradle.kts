@@ -423,6 +423,12 @@ tasks.withType<Test>().configureEach {
         systemProperty("snapshots", "1")
         outputs.upToDateWhen { false } // the step script is not a task input
     }
+    // AccountLiveCheck builds mixes against YouTube, and with -PliveAccount=write reports one play
+    // to the dev account's history; off unless asked for.
+    if (project.hasProperty("liveAccount")) {
+        systemProperty("liveAccount", project.property("liveAccount").toString().ifEmpty { "read" })
+        outputs.upToDateWhen { false }
+    }
     // StageCpuProbe opens a real window and measures Stage's CPU cost; a dev tool, off unless asked for.
     if (project.hasProperty("stageCpu")) {
         systemProperty("stageCpu", "1")

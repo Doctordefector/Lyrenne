@@ -103,9 +103,12 @@ fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
     }
 }
 
-/** A tab as a pill: filled when selected, outlined otherwise, with an optional count. */
+/**
+ * A tab as a pill: filled when selected, outlined otherwise, with an optional count.
+ * [trailingIcon] is for a pill that opens a menu rather than a tab of its own (Library's More).
+ */
 @Composable
-fun PillTab(label: String, selected: Boolean, onClick: () -> Unit, count: Int = 0) {
+fun PillTab(label: String, selected: Boolean, onClick: () -> Unit, count: Int = 0, trailingIcon: ImageVector? = null) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
     Row(
@@ -128,6 +131,10 @@ fun PillTab(label: String, selected: Boolean, onClick: () -> Unit, count: Int = 
                 style = MaterialTheme.typography.labelMedium,
                 color = if (selected) colors.onPrimary else colors.onSurfaceVariant
             )
+        }
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(2.dp))
+            Icon(trailingIcon, null, Modifier.size(18.dp), tint = fg)
         }
     }
 }

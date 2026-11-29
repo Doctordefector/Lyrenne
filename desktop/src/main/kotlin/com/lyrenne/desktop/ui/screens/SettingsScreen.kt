@@ -721,6 +721,21 @@ fun SettingsScreen(
 
                 item {
                     SettingsItem(
+                        icon = Icons.Default.CloudSync,
+                        title = "Count Plays on YouTube",
+                        subtitle = "Songs you finish here join your YouTube Music history, like plays on your phone. " +
+                            "Recommendations and Mix then learn from every device",
+                        trailing = {
+                            Switch(
+                                checked = preferences.reportPlaysToYouTube,
+                                onCheckedChange = { PreferencesManager.setReportPlaysToYouTube(it) }
+                            )
+                        }
+                    )
+                }
+
+                item {
+                    SettingsItem(
                         icon = Icons.Default.SearchOff,
                         title = "Pause Search History",
                         subtitle = "Stop saving your search queries",

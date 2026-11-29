@@ -74,6 +74,7 @@ data class AppPreferences(
     val autoplay: Boolean = true,              // queue similar songs when the queue runs out
     // Privacy
     val pauseListenHistory: Boolean = false,
+    val reportPlaysToYouTube: Boolean = false, // add finished songs to the account's YouTube history
     val pauseSearchHistory: Boolean = false,
     // Content
     val contentCountry: String = "system",     // ISO 3166-1 alpha-2 or "system"
@@ -90,6 +91,7 @@ data class AppPreferences(
     val proxyPassword: String = "",
     // Library
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
+    val libraryTab: String = "Liked",          // the Library tab last open (a LibraryTab name)
     val autoDownloadOnLike: Boolean = false,
     val checkUpdatesOnLaunch: Boolean = true,
     val autoSyncOnStartup: Boolean = true,
@@ -188,6 +190,7 @@ object PreferencesManager {
                     // for a song played on its own, which is most plays (issue #12).
                     autoplay = props.getProperty(AUTOPLAY_KEY)?.toBoolean() ?: true,
                     pauseListenHistory = props.getProperty("pauseListenHistory")?.toBoolean() ?: false,
+                    reportPlaysToYouTube = props.getProperty("reportPlaysToYouTube")?.toBoolean() ?: false,
                     pauseSearchHistory = props.getProperty("pauseSearchHistory")?.toBoolean() ?: false,
                     contentCountry = props.getProperty("contentCountry") ?: "system",
                     contentLanguage = props.getProperty("contentLanguage") ?: "system",
@@ -205,6 +208,7 @@ object PreferencesManager {
                     libraryViewMode = props.getProperty("libraryViewMode")?.let {
                         try { LibraryViewMode.valueOf(it) } catch (_: Exception) { null }
                     } ?: LibraryViewMode.LIST,
+                    libraryTab = props.getProperty("libraryTab") ?: "Liked",
                     autoDownloadOnLike = props.getProperty("autoDownloadOnLike")?.toBoolean() ?: false,
                     checkUpdatesOnLaunch = props.getProperty("checkUpdatesOnLaunch")?.toBoolean() ?: true,
                     autoSyncOnStartup = props.getProperty("autoSyncOnStartup")?.toBoolean() ?: true,
@@ -280,6 +284,7 @@ object PreferencesManager {
             props.setProperty("crossfadeSec", prefs.crossfadeSec.toString())
             props.setProperty(AUTOPLAY_KEY, prefs.autoplay.toString())
             props.setProperty("pauseListenHistory", prefs.pauseListenHistory.toString())
+            props.setProperty("reportPlaysToYouTube", prefs.reportPlaysToYouTube.toString())
             props.setProperty("pauseSearchHistory", prefs.pauseSearchHistory.toString())
             props.setProperty("contentCountry", prefs.contentCountry)
             props.setProperty("contentLanguage", prefs.contentLanguage)
@@ -293,6 +298,7 @@ object PreferencesManager {
             props.setProperty("proxyUsername", prefs.proxyUsername)
             props.setProperty("proxyPassword", prefs.proxyPassword)
             props.setProperty("libraryViewMode", prefs.libraryViewMode.name)
+            props.setProperty("libraryTab", prefs.libraryTab)
             props.setProperty("autoDownloadOnLike", prefs.autoDownloadOnLike.toString())
             props.setProperty("checkUpdatesOnLaunch", prefs.checkUpdatesOnLaunch.toString())
             props.setProperty("autoSyncOnStartup", prefs.autoSyncOnStartup.toString())
@@ -501,6 +507,11 @@ object PreferencesManager {
         savePreferences()
     }
 
+    fun setReportPlaysToYouTube(enabled: Boolean) {
+        _preferences.value = _preferences.value.copy(reportPlaysToYouTube = enabled)
+        savePreferences()
+    }
+
     fun setPauseListenHistory(paused: Boolean) {
         _preferences.value = _preferences.value.copy(pauseListenHistory = paused)
         savePreferences()
@@ -549,6 +560,12 @@ object PreferencesManager {
             proxyUsername = username,
             proxyPassword = password
         )
+        savePreferences()
+    }
+
+    fun setLibraryTab(tab: String) {
+        if (_preferences.value.libraryTab == tab) return
+        _preferences.value = _preferences.value.copy(libraryTab = tab)
         savePreferences()
     }
 

@@ -327,6 +327,7 @@ private fun runApp() {
             DiscordRPC.initialize(player)
             LastFmManager.initialize(player)
             com.lyrenne.desktop.sound.listenbrainz.ListenBrainzManager.initialize(player)
+            com.lyrenne.desktop.sync.PlayReporter.initialize(player)
             com.lyrenne.desktop.sound.sponsorblock.SponsorBlock.initialize(player)
             DesktopNotification.initialize(player)
             // Game Mode: global hotkeys and the in-game overlay

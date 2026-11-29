@@ -62,7 +62,9 @@ fun ScrollableRow(
         }
         // Default LocalScrollbarStyle in Compose Desktop is near-invisible;
         // explicit colors so the thumb is actually click/drag-able.
-        HorizontalScrollbar(
+        // Shown only while the pointer is over the shelf: a bar under every row of Home read as
+        // a page of dividers. Its 10 dp stay reserved, so nothing moves when it appears.
+        if (hovered) HorizontalScrollbar(
             adapter = rememberScrollbarAdapter(state),
             modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(10.dp),
             style = ScrollbarStyle(

@@ -80,7 +80,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Auto-download on like (setting)
 - Search history (recorded on search, shown when idle, per-item delete + clear all, pause setting)
 - Hide explicit content filter (search, home, explore, browse)
-- Quick picks home section (radio seeded from last listen event, setting)
+- Quick picks home section (radio seeded from last listen event, setting; hidden when YouTube's feed has its own)
 - Randomize home sections (setting)
 - Lyrics: 5-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript)
 - Lyrics customization (text size 12-32pt, alignment left/center/right, click-to-seek toggle)
@@ -168,7 +168,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 |------|---------|
 | ui/screens/HomeScreen.kt | Home feed with continuations |
 | ui/screens/SearchScreen.kt | Search with filters + suggestions |
-| ui/screens/LibraryScreen.kt | Library tabs (Songs/Albums/Artists/Playlists/Downloads) |
+| ui/screens/LibraryScreen.kt | Library tabs (Liked/Playlists/Downloads, with All songs/Albums/Artists under More) |
 | ui/screens/QueueScreen.kt | Queue side panel (shares the right slot with lyrics) with drag-to-reorder |
 | ui/screens/LoginScreen.kt | Login flow (browser sign-in) |
 | ui/screens/OnboardingScreen.kt | First-run setup wizard (7 steps) — see First-Run Onboarding |
@@ -692,6 +692,26 @@ tile or header; five hand-written copies of the song menu had drifted apart befo
 | `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab uses them |
 | `Tip` | Tooltip; every icon-only button is wrapped in one |
 | `selectedChipColors()` (Theme.kt) | Selected = the primaryContainer family everywhere, never Material's default secondaryContainer |
+
+### Show less: Library tabs and a folded Home
+
+The rule for both screens is that what most people came for is in front and the rest is one click
+away, never removed. `DeclutterTest` pins the rules.
+
+- **Library has three tabs: Liked, Playlists, Downloads** (`LibraryTab.primary`). All songs, Albums
+  and Artists sit under a fourth pill, More, which carries the name of whichever of them is open
+  (`LibraryTab.more`, `MoreTabs`). It used to be five tabs plus a Liked filter chip.
+- **The open tab is saved** (`libraryTab`), so someone who lives in Albums is not sent back to Liked
+  on every visit. An unknown value opens Liked.
+- **Liked Songs and Downloaded are not listed among the playlists** any more, since they are the
+  tabs beside it. Their Download all moved onto the Liked tab as an icon. Most Played stays a row.
+- **Pills carry no counts**, because each list already says how many it holds. Downloads shows a
+  count only while something is downloading.
+- **Home folds after `HOME_SHELF_LIMIT` shelves** with a Show more button. YouTube sends up to six
+  pages of shelves. Pressing it is remembered for the session (`HomeFeedCache.expanded`).
+- **Our Quick picks only shows when YouTube's feed has no shelf of that name** (`showOwnQuickPicks`).
+  Both used to render, one under the other, with the same title.
+- **A shelf's scrollbar shows only under the pointer** (`ScrollableRow`). Its height stays reserved.
 
 ### Checking UI without a screen: UiSnapshot
 
@@ -1220,6 +1240,57 @@ suggestions as far as the radios reach.
   the radios loaded, and they go into `originalQueue` under the same rule.
 
 `SmartShuffleTest` pins it offline.
+
+## Mix, and counting plays on YouTube
+
+Home's Mix button (`ui/mix/MixDialog.kt`) builds a 40-song queue on demand: part songs the listener
+knows and has not heard lately, part songs they have never played. It exists because "my playlist
+is repetitive and I do not know what to play" is not answered by a most-played list.
+
+- **The account's YouTube history is the sync between devices.** There is no Lyrenne server. A play
+  on the phone reaches desktop only through `YouTube.musicHistory()`, and a play here reaches the
+  phone's recommendations only if it is reported (below). That history lists each song once, at
+  its latest play, about 200 songs deep, with no counts and no dates.
+- **`MixBuilder` is pure** (songs, clock and dice come in) and `MixBuilderTest` pins its rules:
+  a known song qualifies when liked or played twice; its weight is how well liked it is times how
+  long it has rested (`familiarWeight`); anything heard in the last three days here, or among the
+  newest 40 of the account's history, waits until nothing rested is left; at most
+  `MIX_ARTIST_CAP` songs per artist; one upload per recording; new songs are spaced through the
+  known ones and the mix opens on a known song.
+- **New songs come from YouTube's radio** (`RDAMVM<id>`) of up to six of the listener's own songs,
+  half picked from the last three weeks of listening. One song is taken from each radio in turn,
+  sampled from a window rather than the top, because the top of every radio is the same hits.
+  Anything already heard or saved on any device is dropped, and so is what the last three mixes
+  used, which is what makes Another give another.
+- **Blend is the only choice**: Familiar, Balanced, Discover (20, 50, 80 percent new). New songs
+  carry `SongInfo.suggested`, so the queue labels them.
+- **Save as playlist** goes through `YouTubeWrites.createPlaylist`, so signed in it lands on
+  YouTube and therefore on the phone. Songs go up one at a time, in order, like a playlist import.
+- **Play is the caller's job** (`onPlay`): started from the dialog's scope, closing the dialog
+  would cancel the stream lookup.
+
+### Counting plays on YouTube (`sync/PlayReporter.kt`)
+
+Until this existed, desktop plays went to the local Event table and nowhere else, so YouTube's
+recommendations only ever saw the phone. `PlayReporter` makes the request the YouTube Music web
+player makes for every song: read `playbackTracking.videostatsPlaybackUrl` from a WEB_REMIX player
+response and GET it (`YouTube.registerPlayback`, the call the Android app uses).
+
+It writes to somebody's Google account, so it is deliberately tame. Do not loosen these:
+
+- **Off until switched on** (`reportPlaysToYouTube`; Settings > Privacy, and offered once in the Mix
+  dialog). Never while Pause listen history is on. Podcast episodes are not reported.
+- **A real listen only**: half the song or four minutes heard, counted by `ScrobbleTracker`, the
+  same rule ListenBrainz gets. Skipping through a queue reports nothing.
+- **One try, no queue.** ListenBrainz keeps failed listens on disk and resends them; this must not.
+  A batch of old plays arriving at once is what does not look like a person listening.
+- **Nothing from the past.** Never backfill the Event table into YouTube.
+- **`ReportGate`**: at most 40 an hour and never two within 15 s, a fuse against a bug upstream.
+
+`AccountLiveCheck` runs both against YouTube for real and is off unless asked for:
+`-PliveAccount` builds mixes (reads only), `-PliveAccount=write` also reports one play and checks
+it reaches the top of the history. It reads `credentials.json` from the dev data folder; copy one
+in for the run and delete it after (see "never zip the folder you smoke-tested from").
 
 ## Downloads play from disk
 

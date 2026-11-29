@@ -3,6 +3,12 @@ package com.lyrenne.desktop.ui.screens
 import com.lyrenne.desktop.ui.components.SkeletonShelf
 import com.lyrenne.desktop.ui.components.ScreenTitle
 import com.lyrenne.desktop.ui.components.MediaTile
+import com.lyrenne.desktop.ui.components.SecondaryAction
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.AutoAwesome
+import com.lyrenne.desktop.ui.components.Tip
+import com.lyrenne.desktop.ui.mix.MixDialog
 import androidx.compose.foundation.shape.CircleShape
 import com.lyrenne.desktop.ui.components.squareCropFriendly
 import androidx.compose.foundation.background
@@ -49,7 +55,27 @@ private object HomeFeedCache {
     /** The account the cache was built for, or "" when signed out. Null means nothing cached. */
     var cachedForAccount: String? = null
     var quickPicks: List<SongItem>? = null
+    /** "Show more" was pressed. Kept so coming back to Home does not fold the page up again. */
+    var expanded = false
 }
+
+/**
+ * Shelves Home shows before "Show more". YouTube sends up to six pages of them, which made Home
+ * a page nobody reached the end of; the first screens are the ones picked for this listener.
+ */
+internal const val HOME_SHELF_LIMIT = 6
+
+/**
+ * Whether Home adds its own Quick picks (a radio of the last song played here). YouTube's feed
+ * usually carries a shelf of that name already, and two shelves with one title is a mistake to
+ * the eye, so ours stands in only when the feed has none.
+ */
+internal fun showOwnQuickPicks(feedTitles: List<String>): Boolean =
+    feedTitles.none { it.trim().equals("Quick picks", ignoreCase = true) }
+
+/** How many of the feed's shelves show while Home is folded, given our own shelf takes a place. */
+internal fun foldedShelfCount(feedShelves: Int, ownShelf: Boolean): Int =
+    minOf(feedShelves, HOME_SHELF_LIMIT - if (ownShelf) 1 else 0)
 
 @Composable
 fun HomeScreen(
@@ -64,6 +90,8 @@ fun HomeScreen(
     var isLoading by remember { mutableStateOf(HomeFeedCache.cachedPage == null) }
     var error by remember { mutableStateOf<String?>(null) }
     var quickPicks by remember { mutableStateOf(HomeFeedCache.quickPicks) }
+    var expanded by remember { mutableStateOf(HomeFeedCache.expanded) }
+    var showMix by remember { mutableStateOf(false) }
     val authState by AuthManager.authState.collectAsState()
     val prefs by PreferencesManager.preferences.collectAsState()
 
@@ -205,13 +233,21 @@ fun HomeScreen(
                         }
                         .filter { it.second.isNotEmpty() }
                 }
+                val ownPicks = picks.isNotEmpty() && showOwnQuickPicks(sections.map { it.first.title })
+                val shown = if (expanded) sections else sections.take(foldedShelfCount(sections.size, ownPicks))
 
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    item { ScreenTitle("Home") }
+                    item {
+                        ScreenTitle("Home") {
+                            Tip("A fresh queue: songs you know and songs you have not heard") {
+                                SecondaryAction("Mix", Icons.Default.AutoAwesome, onClick = { showMix = true })
+                            }
+                        }
+                    }
 
-                    if (picks.isNotEmpty()) {
+                    if (ownPicks) {
                         item {
                             HomeSection(
                                 title = "Quick picks",
@@ -225,7 +261,7 @@ fun HomeScreen(
                         }
                     }
 
-                    sections.forEach { (section, items) ->
+                    shown.forEach { (section, items) ->
                         item {
                             HomeSection(
                                 title = section.title ?: "Recommended",
@@ -238,6 +274,17 @@ fun HomeScreen(
                             )
                         }
                     }
+
+                    if (shown.size < sections.size) {
+                        item(key = "show-more") {
+                            Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+                                SecondaryAction("Show more", Icons.Default.ExpandMore, onClick = {
+                                    expanded = true
+                                    HomeFeedCache.expanded = true
+                                })
+                            }
+                        }
+                    }
                 }
             }
             else -> {
@@ -247,6 +294,15 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+    if (showMix) {
+        MixDialog(
+            player = player,
+            // Home's scope, not the dialog's: the dialog is gone before the stream is found
+            onPlay = { songs, index -> scope.launch { player.playQueue(songs, index) } },
+            onDismiss = { showMix = false }
+        )
     }
 }
 

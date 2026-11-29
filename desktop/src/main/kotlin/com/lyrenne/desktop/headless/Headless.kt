@@ -98,6 +98,7 @@ object Headless {
         player.setVolume(PreferencesManager.preferences.value.volume)
         LastFmManager.initialize(player)
         com.lyrenne.desktop.sound.listenbrainz.ListenBrainzManager.initialize(player)
+        com.lyrenne.desktop.sync.PlayReporter.initialize(player)
         com.lyrenne.desktop.sound.sponsorblock.SponsorBlock.initialize(player)
 
         scope.launch {

@@ -70,7 +70,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         session = MediaSession.Builder(this, player).build()
-        if (DeviceProfile.current.value.isNothing) GlyphShow.start(this)
+        if (DeviceProfile.current.value.isNothing && com.lyrenne.android.settings.Prefs.glyphShow.value) GlyphShow.start(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

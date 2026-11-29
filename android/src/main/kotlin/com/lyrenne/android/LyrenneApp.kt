@@ -11,6 +11,7 @@ class LyrenneApp : Application() {
         super.onCreate()
         instance = this
         Timber.plant(Timber.DebugTree())
+        com.lyrenne.android.settings.Prefs.init(this)
         AccountStore.load(this)?.let { YouTube.cookie = it }
         DeviceProfile.init(this)
         Timber.i("Lyrenne ${BuildConfig.VERSION_NAME} on ${DeviceProfile.current.value}")

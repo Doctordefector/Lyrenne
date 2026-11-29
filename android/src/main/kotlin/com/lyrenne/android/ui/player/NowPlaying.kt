@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,8 +40,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -57,6 +56,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,16 +239,26 @@ fun SeekBar(now: NowPlaying) {
     val duration = now.durationMs.coerceAtLeast(1)
     val value = dragging ?: (position().toFloat() / duration).coerceIn(0f, 1f)
     Column(Modifier.fillMaxWidth()) {
-        Slider(
-            value = value,
-            onValueChange = { dragging = it },
-            onValueChangeFinished = { dragging?.let { PlayerHub.seekTo((it * duration).toLong()) }; dragging = null },
-            colors = SliderDefaults.colors(
-                thumbColor = if (dragging != null) Lit else Color.Transparent,
-                activeTrackColor = Lit,
-                inactiveTrackColor = Lit.copy(alpha = 0.2f),
-            ),
-            modifier = Modifier.fillMaxWidth().height(28.dp),
+        // A 4 dp hairline; the thumb shows only while a finger is on it (design spec "Seek")
+        Box(
+            Modifier.fillMaxWidth().height(28.dp)
+                .pointerInput(duration) {
+                    detectTapGestures { o -> PlayerHub.seekTo(((o.x / size.width).coerceIn(0f, 1f) * duration).toLong()) }
+                }
+                .pointerInput(duration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> dragging = (o.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = { dragging?.let { PlayerHub.seekTo((it * duration).toLong()) }; dragging = null },
+                        onDragCancel = { dragging = null },
+                    ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
+                }
+                .drawBehind {
+                    val y = size.height / 2
+                    val h = 4.dp.toPx()
+                    drawLine(Lit.copy(alpha = 0.2f), Offset(0f, y), Offset(size.width, y), h, StrokeCap.Round)
+                    drawLine(Lit, Offset(0f, y), Offset(size.width * value, y), h, StrokeCap.Round)
+                    if (dragging != null) drawCircle(Lit, 8.dp.toPx(), Offset(size.width * value, y))
+                }
         )
         Row(Modifier.fillMaxWidth()) {
             Text(formatTime((value * duration).toLong()), style = MaterialTheme.typography.labelMedium, color = Lit.copy(alpha = 0.7f), modifier = Modifier.weight(1f))

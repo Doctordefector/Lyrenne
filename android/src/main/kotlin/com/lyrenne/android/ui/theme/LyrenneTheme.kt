@@ -4,7 +4,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -65,10 +67,8 @@ private val LyrenneShapes = Shapes(
 
 @Composable
 fun LyrenneTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = LyrenneDark,
-        shapes = LyrenneShapes,
-        typography = LyrenneTypography,
-        content = content,
-    )
+    MaterialTheme(colorScheme = LyrenneDark, shapes = LyrenneShapes, typography = LyrenneTypography) {
+        // Text outside a Surface would otherwise default to black, which on this page is invisible
+        CompositionLocalProvider(LocalContentColor provides LyrenneDark.onSurface, content = content)
+    }
 }

@@ -65,9 +65,10 @@ object ArtPalette {
         val hsv = FloatArray(3)
         for (p in pixels) {
             android.graphics.Color.colorToHSV(p, hsv)
-            val w = hsv[1] * hsv[2]
-            if (w < 0.08f) continue
-            bins[(hsv[0] / 30f).toInt().coerceIn(0, 11)] += w
+            // Near-greys carry a faint hue that is not the cover's colour (a silver helmet
+            // reads blue); squaring saturation lets the real colour win even over a larger area
+            if (hsv[1] < 0.25f || hsv[2] < 0.2f) continue
+            bins[(hsv[0] / 30f).toInt().coerceIn(0, 11)] += hsv[1] * hsv[1] * hsv[2]
         }
         return pickHues(bins)
     }

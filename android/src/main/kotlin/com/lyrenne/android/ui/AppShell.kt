@@ -86,7 +86,7 @@ fun AppShell(signedIn: Boolean, onSignIn: () -> Unit, onSecondScreen: ((Int) -> 
 
     BackHandler(enabled = stack.isNotEmpty() && !playerOpen) { stack.removeAt(stack.lastIndex) }
 
-    val content: @Composable (Modifier) -> Unit = { m ->
+    val wideContent: @Composable (Modifier, Boolean) -> Unit = { m, wide ->
         Box(m) {
             AnimatedContent(stack.lastOrNull() to tab, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "page") { (top, t) ->
                 when {
@@ -96,8 +96,11 @@ fun AppShell(signedIn: Boolean, onSignIn: () -> Unit, onSecondScreen: ((Int) -> 
                     else -> LibraryScreen(signedIn, onSignIn) { stack += it }
                 }
             }
-            if (extra != null && onSecondScreen != null) {
-                SecondScreenButton(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) { onSecondScreen(extra) }
+            // Phone: a pill over the bottom right, clear of every header. Wide: it lives in the rail
+            if (!wide && extra != null && onSecondScreen != null) {
+                SecondScreenButton(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (hasTrack) 176.dp else 104.dp)
+                ) { onSecondScreen(extra) }
             }
         }
     }
@@ -105,12 +108,12 @@ fun AppShell(signedIn: Boolean, onSignIn: () -> Unit, onSecondScreen: ((Int) -> 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= LyrenneTokens.wideBreakpoint) {
             Row(Modifier.fillMaxSize()) {
-                Rail(tab) { tab = it; stack.clear() }
-                content(Modifier.weight(0.6f).fillMaxHeight())
+                Rail(tab, onSecondScreen = if (extra != null && onSecondScreen != null) ({ onSecondScreen(extra) }) else null) { tab = it; stack.clear() }
+                wideContent(Modifier.weight(0.6f).fillMaxHeight(), true)
                 if (hasTrack) NowPlayingScreen(onClose = {}, modifier = Modifier.weight(0.4f).fillMaxHeight(), pane = true)
             }
         } else {
-            content(Modifier.fillMaxSize())
+            wideContent(Modifier.fillMaxSize(), false)
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
                 BottomBar(tab) { tab = it; stack.clear() }
@@ -139,7 +142,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun Rail(selected: Tab, onSecondScreen: (() -> Unit)?, onSelect: (Tab) -> Unit) {
     Column(
         Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding().padding(top = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -147,6 +150,17 @@ private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
     ) {
         Text("L", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
         Tab.entries.forEach { t -> NavItem(t, t == selected) { onSelect(t) } }
+        if (onSecondScreen != null) {
+            Spacer(Modifier.weight(1f))
+            Column(
+                Modifier.clip(CircleShape).clickable(onClick = onSecondScreen).padding(8.dp).navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(Icons.Rounded.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(4.dp))
+                Text("Other\nscreen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
 }
 

@@ -149,9 +149,12 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
 private fun QuickGrid(shelf: Shelf, playing: String?, onOpen: (Item.Collection) -> Unit) {
     SectionTitle(shelf.title)
     Spacer(Modifier.height(12.dp))
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // Two columns on a phone, four on a landscape handheld or tablet, so tiles never balloon
+    val columns = if (maxWidth >= 600.dp) 4 else 2
     val tiles = shelf.items.take(8)
     Column(Modifier.padding(horizontal = LyrenneTokens.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.chunked(2).forEach { pair ->
+        tiles.chunked(columns).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { item ->
                     QuickTile(
@@ -160,9 +163,10 @@ private fun QuickGrid(shelf: Shelf, playing: String?, onOpen: (Item.Collection) 
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
     }
 }
 

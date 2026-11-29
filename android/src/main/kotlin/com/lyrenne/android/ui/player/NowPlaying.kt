@@ -208,7 +208,35 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
                 }
             }
         }
+        UpNext(now)
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+/** The next three songs, YouTube Music's split queue answered in a card under the lyrics. */
+@Composable
+private fun UpNext(now: NowPlaying) {
+    val next = now.queue.drop(now.queueIndex + 1).take(3)
+    if (next.isEmpty()) return
+    Spacer(Modifier.height(16.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f)).padding(vertical = 14.dp)
+    ) {
+        Text("Up next", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        next.forEachIndexed { i, t ->
+            Row(
+                Modifier.fillMaxWidth().clickable { PlayerHub.playAt(now.queueIndex + 1 + i) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Art(t.artUrl, Modifier.size(40.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, style = MaterialTheme.typography.titleSmall, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.artist, style = MaterialTheme.typography.bodySmall, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

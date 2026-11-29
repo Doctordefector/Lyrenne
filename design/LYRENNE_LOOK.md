@@ -11,6 +11,12 @@ background. Spotify (2026) put line-by-line lyrics under the cover. Both treat l
 dish. **Lyrenne leads with lyrics and lets the cover colour the whole room.** That, plus the bronze,
 is what should make a screenshot recognisable as Lyrenne from across a room.
 
+**Familiar first.** Lyrenne must feel instantly comfortable to anyone who has used a music app:
+the structure (bottom tabs, mini player, swipe-up player, shelves of covers, standard gestures
+and touch sizes) follows the conventions people already know. What makes it Lyrenne is the
+surface, not unusual navigation: colour, type, the lyrics-first player and the cover-tinted room.
+If a choice makes the app stand out but slower or stranger to use, the familiar choice wins.
+
 Five rules decide every argument:
 
 1. **Lyrics are the hero.** The player shows live lyrics without a tap. Full-screen lyrics are one

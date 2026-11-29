@@ -78,4 +78,12 @@ object Prefs {
     val liveLyrics = Pref("liveLyrics", false)
     /** The sung line to Lyricon, the LSPosed status-bar lyrics module, on rooted phones. */
     val statusBarLyrics = Pref("statusBarLyrics", false)
+
+    // Equalizer
+    /** The system equalizer on our own audio session. Off until the listener turns it on. */
+    val eqEnabled = Pref("eqEnabled", false)
+    /** Band levels in millibels, comma separated, one per band of this device's equalizer. */
+    val eqBands = Pref("eqBands", "")
+    /** The preset the bands came from: "Flat", a Lyrenne or device preset, or "" once hand-tuned. */
+    val eqPreset = Pref("eqPreset", "Flat")
 }

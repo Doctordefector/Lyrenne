@@ -72,6 +72,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
         player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
+        com.lyrenne.android.audio.Eq.attach(player)
         session = MediaSession.Builder(this, player).build()
         // Our lyre in the notification's corner, not Media3's generic play glyph
         setMediaNotificationProvider(
@@ -89,6 +90,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        com.lyrenne.android.audio.Eq.release()
         DeckPresenter.stop()
         GlyphShow.stop()
         com.lyrenne.android.surfaces.SystemSurfaces.stop(this)

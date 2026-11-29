@@ -78,4 +78,10 @@ object Prefs {
     val liveLyrics = Pref("liveLyrics", false)
     /** The sung line to Lyricon, the LSPosed status-bar lyrics module, on rooted phones. */
     val statusBarLyrics = Pref("statusBarLyrics", false)
+
+    // Mix
+    /** The blend last picked in the Mix sheet (a MixBlend name). */
+    val mixBlend = Pref("mixBlend", "BALANCED")
+    /** The song ids of the last few mixes, one mix per line, ids comma separated, newest last. */
+    val mixRecent = Pref("mixRecent", "")
 }

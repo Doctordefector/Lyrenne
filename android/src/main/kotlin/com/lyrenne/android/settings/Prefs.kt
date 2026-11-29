@@ -73,6 +73,14 @@ object Prefs {
     // Playback
     /** Lyrenne's own volume, 0..1, on top of the system's (and the Thor's bottom-screen gain). */
     val playerVolume = Pref("playerVolume", 1f)
+    /** Media3 repeat mode: 0 off, 1 one, 2 all. Kept across restarts, like the desktop. */
+    val repeatMode = Pref("repeatMode", 0)
+    val playbackSpeed = Pref("playbackSpeed", 1f)
+    /**
+     * Queue similar songs when the queue runs out. On by default (desktop issue #12: a song played
+     * on its own used to end in silence).
+     */
+    val autoplay = Pref("autoplay", true)
 
     // System surfaces
     /** The sung line as an Android 16 Live Update (lock screen, status bar chip). */
@@ -93,4 +101,10 @@ object Prefs {
     val mixBlend = Pref("mixBlend", "BALANCED")
     /** The song ids of the last few mixes, one mix per line, ids comma separated, newest last. */
     val mixRecent = Pref("mixRecent", "")
+
+    // Search
+    /** Recent searches, newest first, one per line. */
+    val searchHistory = Pref("searchHistory", "")
+    /** Do not record searches. */
+    val pauseSearchHistory = Pref("pauseSearchHistory", false)
 }

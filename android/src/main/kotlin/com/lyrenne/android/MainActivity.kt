@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PlayerHub.connect(applicationContext)
         Updater.checkInBackground()
+        // A queue cut short last time (reboot, killed app) carries on now the app is in front
+        com.lyrenne.android.download.Downloads.resume()
         setContent {
             LyrenneTheme {
                 AppShell(

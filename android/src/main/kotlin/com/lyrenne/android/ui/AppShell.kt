@@ -117,6 +117,8 @@ fun AppShell(
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var mixOpen by rememberSaveable { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
+    var playlistFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
     val hasTrack = PlayerHub.state.collectAsState().value.track != null
     val device by DeviceProfile.current.collectAsState()
     val extra = device.extraDisplays.firstOrNull()?.id
@@ -150,7 +152,7 @@ fun AppShell(
                         onMix = { mixOpen = true },
                     )
                     p == Page.Equalizer -> equalizer { page = Page.Settings }
-                    top != null -> CollectionScreen(top)
+                    top != null -> CollectionScreen(top) { stack += it }
                     t == Tab.Home -> HomeScreen(signedIn, onSignIn, onMix = { mixOpen = true }) { stack += it }
                     t == Tab.Search -> SearchScreen { stack += it }
                     else -> LibraryScreen(signedIn, onSignIn) { stack += it }
@@ -160,7 +162,10 @@ fun AppShell(
     }
     val select: (Tab) -> Unit = { tab = it; stack.clear(); page = null }
 
-    CompositionLocalProvider(LocalHeaderActions provides headerActions) {
+    CompositionLocalProvider(
+        LocalHeaderActions provides headerActions,
+        com.lyrenne.android.ui.components.LocalSongMenu provides { menuFor = it },
+    ) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (shellLayoutFor(maxWidth.value, maxHeight.value)) {
                 ShellLayout.Tablet -> Row(Modifier.fillMaxSize()) {
@@ -191,6 +196,10 @@ fun AppShell(
                 NowPlayingScreen(onClose = { playerOpen = false })
             }
             if (mixOpen) mixSheet { mixOpen = false }
+            menuFor?.let { t ->
+                com.lyrenne.android.ui.components.SongMenuSheet(t, signedIn, onDismiss = { menuFor = null }, onAddToPlaylist = { menuFor = null; playlistFor = it })
+            }
+            playlistFor?.let { t -> com.lyrenne.android.ui.components.AddToPlaylistSheet(t, onDismiss = { playlistFor = null }) }
         }
     }
 }

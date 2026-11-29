@@ -11,8 +11,11 @@ import timber.log.Timber
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A playable URL and the User-Agent of the client that issued it, which the CDN expects back. */
-data class ResolvedStream(val url: String, val userAgent: String)
+/**
+ * A playable URL and the User-Agent of the client that issued it, which the CDN expects back.
+ * [mimeType] and [contentLength] come from the format, for downloads (file type, resume point).
+ */
+data class ResolvedStream(val url: String, val userAgent: String, val mimeType: String? = null, val contentLength: Long? = null)
 
 /**
  * videoId to a playable audio URL. The same approach as the desktop's getStreamUrl: walk
@@ -41,7 +44,7 @@ object StreamResolver {
                 val audio = response.streamingData?.adaptiveFormats?.filter { it.isAudio }.orEmpty()
                 val format = audio.minByOrNull { kotlin.math.abs(it.bitrate - TARGET_BITRATE) } ?: continue
                 val url = NewPipeUtils.getStreamUrl(format, videoId).getOrNull() ?: continue
-                val stream = ResolvedStream(url, client.userAgent)
+                val stream = ResolvedStream(url, client.userAgent, format.mimeType, format.contentLength)
                 if (status(stream) in 200..299) {
                     Timber.i("Stream $videoId via ${client.clientName}")
                     return@withContext stream

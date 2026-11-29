@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -190,10 +191,12 @@ private fun QuickGrid(shelf: Shelf, playing: String?, onOpen: (Item.Collection) 
         tiles.chunked(columns).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { item ->
+                    val menu = com.lyrenne.android.ui.components.LocalSongMenu.current
                     QuickTile(
                         item.title, item.artUrl, playing != null && (item as? Item.Song)?.track?.id == playing,
                         onClick = { open(item, shelf, onOpen) },
                         modifier = Modifier.weight(1f),
+                        onLongClick = (item as? Item.Song)?.let { s -> { menu(s.track) } },
                     )
                 }
                 repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
@@ -204,15 +207,17 @@ private fun QuickGrid(shelf: Shelf, playing: String?, onOpen: (Item.Collection) 
 }
 
 @Composable
-private fun ShelfRow(shelf: Shelf, playing: String?, onOpen: (Item.Collection) -> Unit) {
+internal fun ShelfRow(shelf: Shelf, playing: String?, onOpen: (Item.Collection) -> Unit) {
     SectionTitle(shelf.title)
     Spacer(Modifier.height(12.dp))
+    val menu = com.lyrenne.android.ui.components.LocalSongMenu.current
     LazyRow(contentPadding = PaddingValues(horizontal = LyrenneTokens.gutter), horizontalArrangement = Arrangement.spacedBy(LyrenneTokens.shelfGap)) {
         items(shelf.items) { item ->
             MediaTile(
                 item.title, item.subtitle, item.artUrl,
                 round = (item as? Item.Collection)?.kind == Item.Kind.Artist,
                 onClick = { open(item, shelf, onOpen) },
+                onLongClick = (item as? Item.Song)?.let { s -> { menu(s.track) } },
             )
         }
     }
@@ -259,12 +264,25 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     var filter by rememberSaveable { mutableStateOf(Filter.Songs) }
     var results by remember { mutableStateOf<List<Item>?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    var recent by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val historyText by com.lyrenne.android.settings.Prefs.searchHistory.flow.collectAsState()
+    val recent = com.lyrenne.android.library.SearchHistory.decode(historyText)
+    // The query the results belong to; while the field differs, suggestions show instead
+    var searched by rememberSaveable { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(query) {
+        if (query.isBlank() || query == searched) { suggestions = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)   // typing, not a request per letter
+        Catalog.suggestions(query).onSuccess { suggestions = it.take(8) }
+    }
     fun run(q: String = query) {
         if (q.isBlank()) return
         query = q
-        recent = (listOf(q) + recent.filter { it != q }).take(8)
+        searched = q
+        suggestions = emptyList()
+        keyboard?.hide()
+        com.lyrenne.android.library.SearchHistory.record(q)
         status = null
         results = null
         scope.launch {
@@ -308,25 +326,51 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
         }
         val r = results
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
-            if (r == null && status == null && recent.isNotEmpty()) {
-                item { SectionTitle("Recent") }
+            if (suggestions.isNotEmpty() && query != searched) {
+                items(suggestions) { s -> SuggestionRow(s, onPick = { run(s) }, onFill = { query = "$s " }) }
+                return@LazyColumn
+            }
+            if (r == null && status == null && recent.isNotEmpty() && query.isBlank()) {
+                item { SectionTitle("Recent", actionLabel = "Clear", onMore = { com.lyrenne.android.library.SearchHistory.clear() }) }
                 item {
                     LazyRow(contentPadding = PaddingValues(LyrenneTokens.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recent) { q -> Pill(q, false) { run(q) } }
+                        items(recent) { q -> Pill(q, false, onLongClick = { com.lyrenne.android.library.SearchHistory.remove(q) }) { run(q) } }
                     }
+                }
+                item {
+                    Text(
+                        "Hold a search to forget it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = LyrenneTokens.gutter),
+                    )
                 }
             }
             status?.let { item { Message(it) } }
             if (r != null) {
                 items(r) { item ->
                     when (item) {
-                        is Item.Song -> SongRow(item.title, item.subtitle.orEmpty(), item.artUrl, item.track.id == playing,
+                        is Item.Song -> com.lyrenne.android.ui.components.TrackRow(item.track, item.track.id == playing,
                             onClick = { playSong(r, item, "Search") },
                             trailing = item.track.durationMs.takeIf { it > 0 }?.let(::formatTime))
                         is Item.Collection -> CollectionRow(item) { onOpen(item) }
                     }
                 }
             }
+        }
+    }
+}
+
+/** A suggestion while typing: tap searches it, the arrow puts it in the field to keep typing. */
+@Composable
+private fun SuggestionRow(text: String, onPick: () -> Unit, onFill: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onPick).padding(start = LyrenneTokens.gutter, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+        IconButton(onClick = onFill) {
+            Icon(Icons.Rounded.NorthWest, "Use this and keep typing", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -355,6 +399,11 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
     var tab by rememberSaveable { mutableStateOf(LibTab.Liked) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TitleRow("Library")
+        if (!signedIn && com.lyrenne.android.download.Downloads.done.collectAsState().value.isNotEmpty()) {
+            // Songs already on the phone play signed out, so they stay reachable
+            DownloadsTab()
+            return@Column
+        }
         if (!signedIn) {
             Column(
                 Modifier.padding(LyrenneTokens.gutter).fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
@@ -381,7 +430,7 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
             LibTab.Playlists -> LibraryPlaylists(onOpen)
             LibTab.Albums -> LibraryGrid("FEmusic_liked_albums", onOpen)
             LibTab.Artists -> LibraryGrid("FEmusic_library_corpus_track_artists", onOpen)
-            LibTab.Downloads -> Message("Downloads arrive in the next update.")
+            LibTab.Downloads -> DownloadsTab()
         }
     }
 }
@@ -400,13 +449,20 @@ private fun LibraryPlaylists(onOpen: (Item.Collection) -> Unit) {
 // ---------------------------------------------------------------- Collection
 
 @Composable
-fun CollectionScreen(item: Item.Collection) = CollectionBody(item, header = true)
+fun CollectionScreen(item: Item.Collection, onOpen: (Item.Collection) -> Unit = {}) = CollectionBody(item, header = true, onOpen = onOpen)
 
 @Composable
-private fun CollectionBody(item: Item.Collection, header: Boolean) {
+private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item.Collection) -> Unit = {}) {
     var page by remember(item.id) { mutableStateOf<CollectionPage?>(null) }
     var error by remember(item.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(item.id) { Catalog.collection(item).onSuccess { page = it }.onFailure { error = it.message } }
+    LaunchedEffect(item.id) {
+        val started = System.currentTimeMillis()
+        Catalog.collection(item).onSuccess { p ->
+            page = p
+            // Liked Music is where the phone learns which songs are liked
+            if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.learn(p.songs.map { it.id }, started)
+        }.onFailure { error = it.message }
+    }
     val playing = playingId()
     val p = page
     val hues = rememberArtHues(p?.artUrl ?: item.artUrl)
@@ -430,11 +486,18 @@ private fun CollectionBody(item: Item.Collection, header: Boolean) {
         } else if (p != null) item { CompactActions(p) }
         error?.let { item { Message("This did not load. $it") } }
         if (p == null && error == null) item { repeat(6) { Skeleton(Modifier.padding(horizontal = LyrenneTokens.gutter, vertical = 6.dp).fillMaxWidth().height(48.dp)) } }
+        p?.songsTitle?.takeIf { p.songs.isNotEmpty() }?.let { t -> item { SectionTitle(t, Modifier.padding(top = 8.dp, bottom = 4.dp)) } }
         p?.songs?.let { songs ->
             itemsIndexed(songs) { i, t ->
-                SongRow(t.title, t.artist, t.artUrl, t.id == playing,
+                com.lyrenne.android.ui.components.TrackRow(t, t.id == playing,
                     onClick = { PlaySource.play(songs, i, p.title) },
                     trailing = t.durationMs.takeIf { it > 0 }?.let(::formatTime))
+            }
+        }
+        p?.shelves?.forEachIndexed { i, shelf ->
+            item(key = "artistShelf$i") {
+                Spacer(Modifier.height(LyrenneTokens.sectionGap))
+                ShelfRow(shelf, playing, onOpen)
             }
         }
     }
@@ -448,6 +511,10 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val songs: List<Track> = p?.songs.orEmpty()
+        if (p?.round != true) {
+            com.lyrenne.android.ui.components.CollectionDownloadButton(songs)
+            Spacer(Modifier.width(8.dp))
+        }
         IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.play(songs.shuffled(), 0, p?.title ?: title) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }
@@ -474,6 +541,7 @@ private fun TitleRow(title: String) {
 private fun CompactActions(p: CollectionPage) {
     Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${p.songs.size} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        com.lyrenne.android.ui.components.CollectionDownloadButton(p.songs)
         IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.play(p.songs.shuffled(), 0, p.title) }) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }

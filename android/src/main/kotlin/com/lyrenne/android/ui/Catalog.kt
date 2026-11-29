@@ -42,6 +42,10 @@ data class CollectionPage(
     val artUrl: String?,
     val round: Boolean,
     val songs: List<Track>,
+    /** An artist's other sections (albums, singles, videos, similar artists) as shelves. */
+    val shelves: List<Shelf> = emptyList(),
+    /** Title of the songs list when it is one section among others ("Top songs"). */
+    val songsTitle: String? = null,
 )
 
 /** Where the current queue came from, for "Playing from" on the player. */
@@ -119,18 +123,28 @@ object Catalog {
             )
         }
         Item.Kind.Artist -> YouTube.artist(c.id).map { p ->
-            val songs = p.sections.flatMap { s -> s.items.filterIsInstance<SongItem>() }.map { it.toTrack() }
+            // The first section of songs is the artist's top songs; every other section (albums,
+            // singles, videos, playlists, fans also like) becomes a shelf under them
+            val songSection = p.sections.firstOrNull { s -> s.items.isNotEmpty() && s.items.all { it is SongItem } }
             CollectionPage(
                 title = p.artist.title,
-                subtitle = "Artist",
+                subtitle = listOfNotNull("Artist", p.monthlyListenerCount ?: p.subscriberCountText).joinToString(" · "),
                 artUrl = p.artist.thumbnail ?: c.artUrl,
                 round = true,
-                songs = songs,
+                songs = songSection?.items.orEmpty().filterIsInstance<SongItem>().map { it.toTrack() },
+                shelves = p.sections.filter { it !== songSection }.mapNotNull { s ->
+                    s.items.mapNotNull(::toItem).takeIf { it.isNotEmpty() }?.let { Shelf(s.title, it) }
+                },
+                songsTitle = songSection?.title,
             )
         }
     }
 
     suspend fun libraryPlaylists(): Result<List<Item>> = library("FEmusic_liked_playlists")
+
+    /** What YouTube would complete a half-typed search to. */
+    suspend fun suggestions(query: String): Result<List<String>> =
+        YouTube.searchSuggestions(query).map { it.queries }
 
     /** A library tab by its browse id: liked playlists, saved albums, followed artists. */
     suspend fun library(browseId: String): Result<List<Item>> =

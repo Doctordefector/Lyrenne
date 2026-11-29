@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,12 +52,12 @@ fun Art(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCorne
 
 /** The section heading over a shelf, with an optional gold "More". */
 @Composable
-fun SectionTitle(title: String, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
+fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: String = "More", onMore: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(horizontal = LyrenneTokens.gutter), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (onMore != null) {
             Text(
-                "More",
+                actionLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -67,7 +68,8 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, onMore: (() -> Un
 
 /** A pill: filter, tab or mood. Selected is the primaryContainer family with gold text. */
 @Composable
-fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Pill(text: String, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
     val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Text(
@@ -75,12 +77,17 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
         style = MaterialTheme.typography.labelLarge,
         color = fg,
         maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(bg).clickable(onClick = onClick)
+        modifier = Modifier.clip(CircleShape).background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
     )
 }
 
-/** Every song row. 60 tall, art 48; the playing row shows the gold equalizer over its art. */
+/**
+ * Every song row. 60 tall, art 48; the playing row shows the gold equalizer over its art. With
+ * [onMore] it ends in a ⋮ that a long press also opens; [downloaded] puts the gold "on this phone"
+ * mark before the artist.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(
     title: String,
@@ -90,10 +97,13 @@ fun SongRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailing: String? = null,
+    downloaded: Boolean = false,
+    onMore: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().height(LyrenneTokens.rowHeight).clickable(onClick = onClick)
-            .padding(horizontal = LyrenneTokens.gutter),
+        modifier.fillMaxWidth().height(LyrenneTokens.rowHeight)
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .padding(start = LyrenneTokens.gutter, end = if (onMore != null) 4.dp else LyrenneTokens.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -109,12 +119,16 @@ fun SongRow(
                 title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (downloaded) { DownloadedMark(); Spacer(Modifier.width(6.dp)) }
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (trailing != null) {
             Spacer(Modifier.width(12.dp))
             Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (onMore != null) MoreButton(onClick = onMore)
     }
 }
 
@@ -136,8 +150,9 @@ fun Equalizer(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorS
 
 /** A shelf tile: 156 wide, square art (round for artists), two-line title, one-line subtitle. */
 @Composable
-fun MediaTile(title: String, subtitle: String?, artUrl: String?, round: Boolean, onClick: () -> Unit, width: Dp = LyrenneTokens.tileWidth) {
-    Column(Modifier.width(width).clip(RoundedCornerShape(LyrenneTokens.radiusCard)).clickable(onClick = onClick)) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun MediaTile(title: String, subtitle: String?, artUrl: String?, round: Boolean, onClick: () -> Unit, width: Dp = LyrenneTokens.tileWidth, onLongClick: (() -> Unit)? = null) {
+    Column(Modifier.width(width).clip(RoundedCornerShape(LyrenneTokens.radiusCard)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Art(
             artUrl,
             Modifier.fillMaxWidth().aspectRatio(1f),
@@ -153,10 +168,11 @@ fun MediaTile(title: String, subtitle: String?, artUrl: String?, round: Boolean,
 
 /** A quick-grid tile: art on the left edge, two-line title, on a card. */
 @Composable
-fun QuickTile(title: String, artUrl: String?, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun QuickTile(title: String, artUrl: String?, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     Row(
         modifier.height(LyrenneTokens.rowHeight).clip(RoundedCornerShape(LyrenneTokens.radiusCard))
-            .background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick),
+            .background(MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {

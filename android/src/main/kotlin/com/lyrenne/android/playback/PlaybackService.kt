@@ -29,7 +29,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The one player. Media items carry `lyrenne://song/<videoId>`; the stream is resolved only when
  * ExoPlayer actually opens the item, on its loader thread, so a long queue costs nothing up front.
- * A resolved URL is reused for 30 minutes (YouTube's expire after about 6 hours).
+ * A resolved URL is reused for 30 minutes (YouTube's expire after about 6 hours). A downloaded song
+ * never reaches the network: its file wins.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -41,6 +42,8 @@ class PlaybackService : MediaSessionService() {
         val upstream = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(OkHttpClient()))
         val resolving = ResolvingDataSource.Factory(upstream) { spec ->
             val id = videoIdOf(spec.uri) ?: return@Factory spec
+            // A downloaded song plays from the phone wherever it is queued, online or not
+            com.lyrenne.android.download.Downloads.fileFor(id)?.let { return@Factory spec.withUri(Uri.fromFile(it)) }
             val now = System.currentTimeMillis()
             val stream = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
                 ?: runBlocking { StreamResolver.resolve(id) }?.also { resolved[id] = it to now }

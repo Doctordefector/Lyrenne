@@ -52,7 +52,7 @@ import com.lyrenne.android.settings.Prefs
 internal val MinTouch = 56.dp
 
 /** The deck's modes, in swipe order. */
-internal enum class DeckPage(val label: String) { LYRICS("Lyrics"), PAD("Controls"), QUEUE("Queue"), VISUALIZER("Visualizer") }
+internal enum class DeckPage(val label: String) { NOW("Now playing"), LYRICS("Lyrics"), PAD("Controls"), QUEUE("Queue"), VISUALIZER("Visualizer") }
 
 /** Whatever belongs on an extra display of this [role]. */
 @Composable
@@ -63,8 +63,9 @@ fun SecondScreenContent(role: ScreenRole, modifier: Modifier = Modifier) = when 
 
 /**
  * The bottom-screen deck, for a 3.9 to 5 inch, near-square touch screen held below a game: a slim
- * now-playing header over a pager of modes (lyrics, a big control pad, the queue, a visualizer).
- * Colours and type come only from MaterialTheme, so a reworked theme flows straight in.
+ * now-playing header over a pager of modes. First comes Now (cover and controls beside live
+ * karaoke lyrics), then full lyrics, a big control pad, the queue and a visualizer. Everything sits
+ * on the cover-tinted backdrop from design/LYRENNE_LOOK.md, like the phone player.
  */
 @Composable
 fun DeckScreen(modifier: Modifier = Modifier) {
@@ -75,18 +76,24 @@ fun DeckScreen(modifier: Modifier = Modifier) {
     val pages = DeckPage.entries
     val pager = rememberPagerState(initialPage = Prefs.deckPage.value.coerceIn(0, pages.lastIndex)) { pages.size }
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { Prefs.deckPage.set(it) } }
-    Column(modifier.background(MaterialTheme.colorScheme.background)) {
-        DeckHeader(now)
+    val hues = com.lyrenne.android.ui.theme.rememberArtHues(now.track?.artUrl)
+    Box(modifier) {
+    com.lyrenne.android.ui.components.ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
+    Column(Modifier.fillMaxSize()) {
+        // Now already shows the song large; the header is for the other pages
+        if (pages[pager.currentPage] != DeckPage.NOW) DeckHeader(now)
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
             val pageModifier = Modifier.fillMaxSize()
             when (pages[page]) {
-                DeckPage.LYRICS -> DeckLyrics(now, pageModifier)
+                DeckPage.NOW -> DeckNow(now, pageModifier)
+                DeckPage.LYRICS -> com.lyrenne.android.ui.player.LyricsList(now, com.lyrenne.android.ui.theme.LyrenneText.lyricsPhone, pageModifier, sidePadding = 24.dp)
                 DeckPage.PAD -> DeckPad(now, pageModifier)
                 DeckPage.QUEUE -> DeckQueue(now, pageModifier)
                 DeckPage.VISUALIZER -> Visualizer(now.isPlaying, pageModifier.padding(16.dp))
             }
         }
         PageDots(pages.size, pager.currentPage, pages[pager.currentPage].label)
+    }
     }
 }
 
@@ -98,7 +105,7 @@ private fun DeckHeader(now: NowPlaying) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     Row(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f))
             .drawBehind {
                 // Read here, in draw, so the line moves every frame without recomposing the header
                 val h = 3.dp.toPx()

@@ -3,22 +3,37 @@ package com.lyrenne.android.lyrics
 import com.lyrenne.android.playback.Track
 import com.lyrenne.desktop.lyrics.LyricLine
 import com.lyrenne.desktop.lyrics.LyricsParser
+import com.metrolist.kugou.KuGou
 import com.metrolist.lrclib.LrcLib
+import com.metrolist.music.betterlyrics.BetterLyrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
-data class LyricsState(val songId: String? = null, val lines: List<LyricLine>? = null, val loading: Boolean = false)
+import timber.log.Timber
 
 /**
- * Synced lyrics for the playing song, shared by every surface that shows them (phone, second
- * screen, Glyph Matrix). Parsed by the desktop's LyricsParser, so both apps read every format the
- * same way. LrcLib only for now; the desktop's five-provider chain comes over with LyricsManager.
+ * [synced] false means [lines] are plain lyrics with no timing: shown as static text, nothing
+ * highlighted or followed. Every line then has timeMs -1.
+ */
+data class LyricsState(
+    val songId: String? = null,
+    val lines: List<LyricLine>? = null,
+    val loading: Boolean = false,
+    val synced: Boolean = true,
+    val source: String? = null,
+)
+
+/**
+ * Lyrics for the playing song, shared by every surface that shows them (phone, second screen,
+ * Glyph Matrix, Live Update). Parsed by the desktop's LyricsParser, so both apps read every format
+ * the same way. Same order as the desktop chain: BetterLyrics (word timing), LrcLib, KuGou; the
+ * first synced result wins, and plain lyrics from any of them are kept as a last resort.
  */
 object LyricsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -26,17 +41,51 @@ object LyricsRepository {
     val state: StateFlow<LyricsState> = _state.asStateFlow()
     private var job: Job? = null
 
+    private val providers: List<Pair<String, suspend (String, String, Int) -> Result<String>>> = listOf(
+        "BetterLyrics" to { t, a, d -> BetterLyrics.getLyrics(t, a, d) },
+        "LrcLib" to { t, a, d -> LrcLib.getLyrics(t, a, d) },
+        "KuGou" to { t, a, d -> KuGou.getLyrics(t, a, d) },
+    )
+
     fun request(track: Track?) {
         if (track == null || track.id == _state.value.songId) return
         job?.cancel()
         _state.value = LyricsState(track.id, null, loading = true)
         job = scope.launch {
-            val raw = LrcLib.getLyrics(track.title, track.artist, (track.durationMs / 1000).toInt()).getOrNull()
-            val lines = raw?.let { LyricsParser.parse(it) }
-            if (_state.value.songId == track.id) _state.value = LyricsState(track.id, lines, loading = false)
+            val seconds = (track.durationMs / 1000).toInt()
+            var plain: Pair<String, String>? = null
+            for ((name, fetch) in providers) {
+                val raw = fetch(track.title, track.artist, seconds).getOrNull()?.takeIf { it.isNotBlank() }
+                // The providers wrap their work in runCatching, which swallows the cancellation a
+                // song change delivers; without this a stale lookup runs on down the chain
+                ensureActive()
+                if (raw == null) continue
+                val lines = LyricsParser.parse(raw)
+                if (!lines.isNullOrEmpty()) {
+                    Timber.i("Lyrics for ${track.id} from $name")
+                    publish(track.id, LyricsState(track.id, lines, loading = false, synced = true, source = name))
+                    return@launch
+                }
+                if (plain == null) plain = name to raw
+            }
+            val fallback = plain?.let { (name, raw) ->
+                LyricsState(track.id, plainLines(raw), loading = false, synced = false, source = name)
+            } ?: LyricsState(track.id, null, loading = false)
+            publish(track.id, fallback)
         }
     }
+
+    private fun publish(id: String, s: LyricsState) {
+        if (_state.value.songId == id) _state.value = s
+    }
+
+    /** Plain text as untimed lines, LRC tags and blank runs dropped. */
+    fun plainLines(raw: String): List<LyricLine> =
+        raw.lines().map { it.replace(Regex("""^\[[^\]]*\]"""), "").trim() }
+            .filter { it.isNotEmpty() }
+            .map { LyricLine(-1, it) }
 }
 
-/** Index of the line being sung at [positionMs], or -1 before the first. */
-fun List<LyricLine>.lineAt(positionMs: Long): Int = indexOfLast { it.timeMs <= positionMs }
+/** Index of the line being sung at [positionMs], or -1 before the first (and for plain lyrics). */
+fun List<LyricLine>.lineAt(positionMs: Long): Int =
+    if (firstOrNull()?.timeMs == -1L) -1 else indexOfLast { it.timeMs <= positionMs }

@@ -202,7 +202,11 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
                     Text(
                         line.text.ifBlank { "♪" },
                         style = LyrenneText.lyricsCard,
-                        color = if (i == current) Lit else Lit.copy(alpha = 0.5f),
+                        color = when {
+                            current == -1 -> Lit.copy(alpha = 0.85f) // plain lyrics, nothing being sung
+                            i == current -> Lit
+                            else -> Lit.copy(alpha = 0.5f)
+                        },
                         modifier = Modifier.padding(vertical = 3.dp),
                     )
                 }

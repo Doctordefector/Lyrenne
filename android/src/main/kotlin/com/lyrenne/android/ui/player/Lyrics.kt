@@ -98,6 +98,18 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
         }
         return
     }
+    if (!lyrics.synced) {
+        // Plain lyrics: readable static text, nothing lit or followed, and said so
+        LazyColumn(modifier, contentPadding = PaddingValues(vertical = 24.dp)) {
+            item {
+                Text("Not synced", style = MaterialTheme.typography.labelMedium, color = Lit.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = sidePadding, vertical = 8.dp))
+            }
+            itemsIndexed(lines) { _, line ->
+                Text(line.text, style = style, color = Lit.copy(alpha = 0.85f), modifier = Modifier.padding(horizontal = sidePadding, vertical = 6.dp))
+            }
+        }
+        return
+    }
     val position = com.lyrenne.android.ui.components.rememberSmoothPosition(now)
     val current by remember(lines) { derivedStateOf { lines.lineAt(position()) } }
     val list = rememberLazyListState()
@@ -134,12 +146,16 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
     }
 }
 
-/** The four live lines on the player's lyrics card. Null when there is nothing to show. */
+/**
+ * The four live lines on the player's lyrics card, and which of them is being sung. Plain lyrics
+ * give their first four lines and -1 (none lit). Null when there is nothing to show.
+ */
 @Composable
 fun lyricsWindow(now: NowPlaying): Pair<List<LyricLine>, Int>? {
     val lyrics by LyricsRepository.state.collectAsState()
     LaunchedEffect(now.track?.id) { LyricsRepository.request(now.track) }
     val lines = lyrics.lines?.takeIf { lyrics.songId == now.track?.id && it.isNotEmpty() } ?: return null
+    if (!lyrics.synced) return lines.take(4) to -1
     val cur = lines.lineAt(now.positionMs).coerceAtLeast(0)
     val start = (cur - 1).coerceAtLeast(0)
     return lines.subList(start, (start + 4).coerceAtMost(lines.size)) to (cur - start)

@@ -59,6 +59,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Test builds only: signed with the local debug key so a release build (smooth, unlike
+            // Compose debug builds) installs on a test device. A real release gets its own key.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -31,7 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -134,9 +141,19 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
     val now by PlayerHub.state.collectAsState()
     val hues = rememberArtHues(now.track?.artUrl)
     var fullLyrics by rememberSaveable { mutableStateOf(false) }
-    if (!pane) BackHandler { if (fullLyrics) fullLyrics = false else onClose() }
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val songMenu = com.lyrenne.android.ui.components.LocalSongMenu.current
+    if (!pane) BackHandler { if (queueOpen) queueOpen = false else if (fullLyrics) fullLyrics = false else onClose() }
+    if (pane) BackHandler(enabled = queueOpen) { queueOpen = false }
+    val openMenu = { menuOpen = true }
     Box(modifier.fillMaxSize()) {
         ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
+        if (menuOpen) PlayerMenuSheet(now.speed, onDismiss = { menuOpen = false }, onQueue = { queueOpen = true }, onSongMenu = { now.track?.let(songMenu) })
+        if (queueOpen) {
+            QueueScreen(now, onClose = { queueOpen = false })
+            return@Box
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Wider than tall and not the tablet pane: the same side-by-side player as the deck,
             // so Lyrenne looks one way on every landscape screen, the Thor's two included
@@ -145,14 +162,16 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Lit, modifier = Modifier.size(32.dp)) }
                         val from by PlaySource.label
-                        if (from.isNotBlank()) Text("Playing from $from", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (from.isNotBlank()) "Playing from $from" else "", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { queueOpen = true }) { Icon(Icons.Rounded.QueueMusic, "Queue", tint = Lit) }
+                        IconButton(onClick = openMenu) { Icon(Icons.Rounded.MoreVert, "More", tint = Lit) }
                     }
                     SideBySidePlayer(now, Modifier.weight(1f).fillMaxWidth())
                 }
             } else {
                 AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
                     if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
-                    else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true })
+                    else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true }, onMenu = openMenu, onQueue = { queueOpen = true })
                 }
             }
         }
@@ -160,7 +179,7 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
 }
 
 @Composable
-private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, onExpandLyrics: () -> Unit) {
+private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, onExpandLyrics: () -> Unit, onMenu: () -> Unit, onQueue: () -> Unit) {
     val hues = rememberArtHues(now.track?.artUrl)
     val cardColor = animatedTint(hues, TintSurface.LyricsCard)
     val still = reducedMotion()
@@ -180,7 +199,11 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
                     Text(from, style = MaterialTheme.typography.labelLarge, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (!pane) Spacer(Modifier.size(48.dp))
+            IconButton(onClick = onMenu) { Icon(Icons.Rounded.MoreVert, "More", tint = Lit) }
+        }
+        val sleep by PlayerHub.sleep.collectAsState()
+        sleepLabel(sleep, System.currentTimeMillis())?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(16.dp))
         Art(
@@ -191,9 +214,12 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
             RoundedCornerShape(LyrenneTokens.radiusCard),
         )
         Spacer(Modifier.height(28.dp))
-        Column(Modifier.fillMaxWidth()) {
-            Text(now.track?.title ?: "Nothing playing", style = LyrenneText.playerTitle, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(now.track?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(now.track?.title ?: "Nothing playing", style = LyrenneText.playerTitle, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(now.track?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            now.track?.let { LikeButton(it.id) }
         }
         Spacer(Modifier.height(18.dp))
         SeekBar(now)
@@ -227,14 +253,14 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
                 }
             }
         }
-        UpNext(now)
+        UpNext(now, onQueue)
         Spacer(Modifier.height(32.dp))
     }
 }
 
 /** The next three songs, YouTube Music's split queue answered in a card under the lyrics. */
 @Composable
-private fun UpNext(now: NowPlaying) {
+private fun UpNext(now: NowPlaying, onQueue: () -> Unit) {
     val next = now.queue.drop(now.queueIndex + 1).take(3)
     if (next.isEmpty()) return
     Spacer(Modifier.height(16.dp))
@@ -242,7 +268,13 @@ private fun UpNext(now: NowPlaying) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
             .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f)).padding(vertical = 14.dp)
     ) {
-        Text("Up next", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Up next", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+            Text(
+                "Queue", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onQueue).padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
         next.forEachIndexed { i, t ->
             Row(
                 Modifier.fillMaxWidth().clickable { PlayerHub.playAt(now.queueIndex + 1 + i) }.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -314,10 +346,27 @@ fun SeekBar(now: NowPlaying) {
     }
 }
 
+/** The heart: liked songs are gold. Pushed to YouTube on the tap when signed in (Likes). */
+@Composable
+fun LikeButton(id: String) {
+    val liked = com.lyrenne.android.library.Likes.liked.collectAsState().value.contains(id)
+    IconButton(onClick = { com.lyrenne.android.library.Likes.toggle(id) }) {
+        Icon(
+            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Remove like" else "Like",
+            tint = if (liked) MaterialTheme.colorScheme.primary else Lit.copy(alpha = 0.8f), modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+/**
+ * Previous, Play, Next; the big form adds shuffle and repeat at the ends (look spec "Transport"),
+ * gold with a dot when on.
+ */
 @Composable
 fun Transport(now: NowPlaying, big: Boolean) {
     val play = if (big) 72.dp else 56.dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        if (big) ToggleIcon(Icons.Rounded.Shuffle, "Shuffle", now.shuffle) { PlayerHub.toggleShuffle() }
         IconButton(onClick = { PlayerHub.previous() }, modifier = Modifier.size(56.dp)) {
             Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Lit, modifier = Modifier.size(36.dp))
         }
@@ -335,5 +384,9 @@ fun Transport(now: NowPlaying, big: Boolean) {
         IconButton(onClick = { PlayerHub.next() }, modifier = Modifier.size(56.dp)) {
             Icon(Icons.Rounded.SkipNext, "Next", tint = Lit, modifier = Modifier.size(36.dp))
         }
+        if (big) ToggleIcon(
+            if (now.repeat == com.lyrenne.android.playback.Repeat.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            repeatLabel(now.repeat), now.repeat != com.lyrenne.android.playback.Repeat.Off,
+        ) { PlayerHub.cycleRepeat() }
     }
 }

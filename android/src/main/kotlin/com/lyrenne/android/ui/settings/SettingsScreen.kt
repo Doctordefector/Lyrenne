@@ -25,7 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lyrics
@@ -83,6 +87,7 @@ fun SettingsScreen(
     val device by DeviceProfile.current.collectAsState()
     var account by remember { mutableStateOf<AccountInfo?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmDeleteDownloads by remember { mutableStateOf(false) }
     LaunchedEffect(signedIn) { account = if (signedIn) YouTube.accountInfo().getOrNull() else null }
 
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -133,6 +138,46 @@ fun SettingsScreen(
             }
         }
 
+        item { Group("Playback") }
+        item {
+            Card {
+                val autoplay by Prefs.autoplay.flow.collectAsState()
+                SwitchRow(Icons.Rounded.AllInclusive, "Autoplay", "When the queue runs out, keep going with similar songs", checked = autoplay) {
+                    com.lyrenne.android.playback.PlayerHub.setAutoplay(it)
+                }
+            }
+        }
+
+        item { Group("Downloads") }
+        item {
+            Card {
+                val done by com.lyrenne.android.download.Downloads.done.collectAsState()
+                val bytes = done.values.sumOf { it.bytes }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.DownloadForOffline, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("On this phone", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (done.isEmpty()) "Nothing downloaded" else "${done.size} songs, ${com.lyrenne.android.download.DownloadRules.size(bytes)}. Removed with the app",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (done.isNotEmpty()) TextButton(onClick = { confirmDeleteDownloads = true }) { Text("Delete all") }
+                }
+            }
+        }
+
+        item { Group("Privacy") }
+        item {
+            Card {
+                val paused by Prefs.pauseSearchHistory.flow.collectAsState()
+                SwitchRow(Icons.Rounded.History, "Pause search history", "Searches are not remembered on this phone", checked = paused) { Prefs.pauseSearchHistory.set(it) }
+                val history by Prefs.searchHistory.flow.collectAsState()
+                if (history.isNotBlank()) LinkRow(Icons.Rounded.DeleteSweep, "Clear search history", "Forget recent searches") { com.lyrenne.android.library.SearchHistory.clear() }
+            }
+        }
+
         item { Group("Lyrics") }
         item {
             Card {
@@ -165,7 +210,7 @@ fun SettingsScreen(
             item {
                 Card {
                     val glyphs by Prefs.glyphShow.flow.collectAsState()
-                    SwitchRow(Icons.Rounded.Lightbulb, "Glyphs play along", "The lights strike in time with the music, one zone at a time", checked = glyphs) { on ->
+                    SwitchRow(Icons.Rounded.Lightbulb, "Glyphs play along", "Two zones click with the drums, one glows while someone sings", checked = glyphs) { on ->
                         Prefs.glyphShow.set(on)
                         if (on) GlyphShow.start(context) else GlyphShow.stop()
                     }
@@ -187,6 +232,16 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (confirmDeleteDownloads) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteDownloads = false },
+            title = { Text("Delete all downloads?") },
+            text = { Text("The songs leave this phone and play from YouTube again. They cannot be brought back without downloading them again.") },
+            confirmButton = { TextButton(onClick = { confirmDeleteDownloads = false; com.lyrenne.android.download.Downloads.deleteAll() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteDownloads = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmSignOut) {

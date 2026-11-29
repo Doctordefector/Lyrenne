@@ -148,6 +148,8 @@ dependencies {
     implementation(libs.activity)
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.window:window:1.5.0")
+    // Drag to reorder in the queue (Apache-2.0)
+    implementation(libs.compose.reorderable)
     // 1.17 brings NotificationCompat.setRequestPromotedOngoing (Android 16 Live Updates)
     implementation("androidx.core:core-ktx:1.17.0")
 

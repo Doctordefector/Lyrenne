@@ -1,0 +1,282 @@
+package com.lyrenne.android.ui.player
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.lyrenne.android.playback.NowPlaying
+import com.lyrenne.android.playback.PlayerHub
+import com.lyrenne.android.ui.PlaySource
+import com.lyrenne.android.ui.components.Art
+import com.lyrenne.android.ui.components.ArtBackdrop
+import com.lyrenne.android.ui.components.formatTime
+import com.lyrenne.android.ui.components.reducedMotion
+import com.lyrenne.android.ui.components.rememberSmoothPosition
+import com.lyrenne.android.ui.theme.LyrenneText
+import com.lyrenne.android.ui.theme.LyrenneTokens
+import com.lyrenne.android.ui.theme.TintSurface
+import com.lyrenne.android.ui.theme.animatedTint
+import com.lyrenne.android.ui.theme.rememberArtHues
+
+private val Lit = Color(0xFFECE8E2)
+
+/**
+ * The floating dock above the bottom bar: art-tinted, art, title over artist, Play and Next, a
+ * gold progress hairline along its bottom edge. Tap or swipe up opens the player; a sideways
+ * swipe skips.
+ */
+@Composable
+fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val now by PlayerHub.state.collectAsState()
+    val track = now.track ?: return
+    val hues = rememberArtHues(track.artUrl)
+    val bg = animatedTint(hues, TintSurface.Dock)
+    val gold = MaterialTheme.colorScheme.primary
+    val progress = if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f
+    Row(
+        modifier.fillMaxWidth().height(LyrenneTokens.dockHeight)
+            .shadow(12.dp, RoundedCornerShape(LyrenneTokens.radiusDock))
+            .clip(RoundedCornerShape(LyrenneTokens.radiusDock))
+            .background(bg)
+            .drawBehind {
+                drawLine(gold, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width * progress, size.height - 1.dp.toPx()), 2.dp.toPx())
+            }
+            .clickable(onClick = onOpen)
+            .pointerInput(Unit) {
+                var dx = 0f
+                detectHorizontalDragGestures(onDragEnd = {
+                    if (dx < -120) PlayerHub.next() else if (dx > 120) PlayerHub.previous()
+                    dx = 0f
+                }) { _, d -> dx += d }
+            }
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Art(track.artUrl, Modifier.size(44.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.titleMedium, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { PlayerHub.togglePlay() }) {
+            Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.isPlaying) "Pause" else "Play", tint = Lit, modifier = Modifier.size(28.dp))
+        }
+        IconButton(onClick = { PlayerHub.next() }) {
+            Icon(Icons.Rounded.SkipNext, "Next", tint = Lit, modifier = Modifier.size(28.dp))
+        }
+    }
+}
+
+/**
+ * The player. Phone: one column over the moving art backdrop (cover, title, seek, transport, the
+ * live lyrics card), lyrics expanding to full screen. [pane] = true is the permanent right pane of
+ * the wide layout, without the close chevron.
+ */
+@Composable
+fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: Boolean = false) {
+    val now by PlayerHub.state.collectAsState()
+    val hues = rememberArtHues(now.track?.artUrl)
+    var fullLyrics by rememberSaveable { mutableStateOf(false) }
+    if (!pane) BackHandler { if (fullLyrics) fullLyrics = false else onClose() }
+    Box(modifier.fillMaxSize()) {
+        ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
+        AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
+            if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
+            else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true })
+        }
+    }
+}
+
+@Composable
+private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, onExpandLyrics: () -> Unit) {
+    val hues = rememberArtHues(now.track?.artUrl)
+    val cardColor = animatedTint(hues, TintSurface.LyricsCard)
+    val still = reducedMotion()
+    val artScale by animateFloatAsState(if (now.isPlaying || still) 1f else 0.94f, tween(400), label = "art")
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!pane) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Lit, modifier = Modifier.size(32.dp)) }
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val from by PlaySource.label
+                if (from.isNotBlank()) {
+                    Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = Lit.copy(alpha = 0.6f))
+                    Text(from, style = MaterialTheme.typography.labelLarge, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (!pane) Spacer(Modifier.size(48.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Art(
+            now.track?.artUrl,
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .graphicsLayer { scaleX = artScale; scaleY = artScale }
+                .shadow(24.dp, RoundedCornerShape(LyrenneTokens.radiusCard), ambientColor = Color.Black, spotColor = Color.Black),
+            RoundedCornerShape(LyrenneTokens.radiusCard),
+        )
+        Spacer(Modifier.height(28.dp))
+        Column(Modifier.fillMaxWidth()) {
+            Text(now.track?.title ?: "Nothing playing", style = LyrenneText.playerTitle, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(now.track?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(18.dp))
+        SeekBar(now)
+        now.error?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Transport(now, big = true)
+        Spacer(Modifier.height(24.dp))
+        lyricsWindow(now)?.let { (lines, current) ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(cardColor)
+                    .clickable(onClick = onExpandLyrics).padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lyrics", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.OpenInFull, "Full screen lyrics", tint = Lit.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                lines.forEachIndexed { i, line ->
+                    Text(
+                        line.text.ifBlank { "♪" },
+                        style = LyrenneText.lyricsCard,
+                        color = if (i == current) Lit else Lit.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun FullLyrics(now: NowPlaying, onCollapse: () -> Unit, wide: Boolean) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(now.track?.artUrl, Modifier.size(56.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(now.track?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(now.track?.artist.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, "Back to player", tint = Lit, modifier = Modifier.size(32.dp)) }
+        }
+        LyricsList(now, if (wide) LyrenneText.lyricsWide else LyrenneText.lyricsPhone, Modifier.weight(1f).fillMaxWidth())
+        Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
+            SeekBar(now)
+            Transport(now, big = false)
+        }
+    }
+}
+
+@Composable
+fun SeekBar(now: NowPlaying) {
+    val position = rememberSmoothPosition(now)
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val duration = now.durationMs.coerceAtLeast(1)
+    val value = dragging ?: (position().toFloat() / duration).coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = value,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = { dragging?.let { PlayerHub.seekTo((it * duration).toLong()) }; dragging = null },
+            colors = SliderDefaults.colors(
+                thumbColor = if (dragging != null) Lit else Color.Transparent,
+                activeTrackColor = Lit,
+                inactiveTrackColor = Lit.copy(alpha = 0.2f),
+            ),
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(formatTime((value * duration).toLong()), style = MaterialTheme.typography.labelMedium, color = Lit.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
+            Text("-" + formatTime(duration - (value * duration).toLong()), style = MaterialTheme.typography.labelMedium, color = Lit.copy(alpha = 0.7f))
+        }
+    }
+}
+
+@Composable
+fun Transport(now: NowPlaying, big: Boolean) {
+    val play = if (big) 72.dp else 56.dp
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { PlayerHub.previous() }, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Lit, modifier = Modifier.size(36.dp))
+        }
+        Box(
+            Modifier.size(play).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { PlayerHub.togglePlay() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (now.isPlaying) "Pause" else "Play",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(if (big) 40.dp else 32.dp),
+            )
+        }
+        IconButton(onClick = { PlayerHub.next() }, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipNext, "Next", tint = Lit, modifier = Modifier.size(36.dp))
+        }
+    }
+}

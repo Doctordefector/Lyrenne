@@ -1,0 +1,129 @@
+package com.lyrenne.android.ui
+
+import androidx.compose.runtime.mutableStateOf
+import com.lyrenne.android.playback.PlayerHub
+import com.lyrenne.android.playback.Track
+import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.models.AlbumItem
+import com.metrolist.innertube.models.ArtistItem
+import com.metrolist.innertube.models.PlaylistItem
+import com.metrolist.innertube.models.SongItem
+import com.metrolist.innertube.models.YTItem
+import com.metrolist.innertube.pages.HomePage
+
+/** What screens show and open, decoupled from innertube's types. */
+sealed interface Item {
+    val title: String
+    val subtitle: String?
+    val artUrl: String?
+
+    data class Song(val track: Track) : Item {
+        override val title get() = track.title
+        override val subtitle get() = track.artist
+        override val artUrl get() = track.artUrl
+    }
+
+    data class Collection(
+        val kind: Kind,
+        val id: String,
+        override val title: String,
+        override val subtitle: String?,
+        override val artUrl: String?,
+    ) : Item
+
+    enum class Kind { Album, Playlist, Artist }
+}
+
+data class Shelf(val title: String, val items: List<Item>)
+
+data class CollectionPage(
+    val title: String,
+    val subtitle: String,
+    val artUrl: String?,
+    val round: Boolean,
+    val songs: List<Track>,
+)
+
+/** Where the current queue came from, for "Playing from" on the player. */
+object PlaySource {
+    val label = mutableStateOf("")
+
+    fun play(queue: List<Track>, start: Int, from: String) {
+        label.value = from
+        PlayerHub.playQueue(queue, start)
+    }
+}
+
+object Catalog {
+    // innertube returns the "," and "&" between artists as artist entries of their own
+    private fun names(list: List<String>) =
+        list.map { it.trim() }.filter { n -> n.any { it.isLetterOrDigit() } }.joinToString(", ")
+
+    fun SongItem.toTrack() = Track(
+        id = id,
+        title = title,
+        artist = names(artists.map { it.name }),
+        artUrl = thumbnail,
+        durationMs = (duration ?: 0) * 1000L,
+    )
+
+    fun toItem(item: YTItem): Item? = when (item) {
+        is SongItem -> Item.Song(item.toTrack())
+        is AlbumItem -> Item.Collection(Item.Kind.Album, item.browseId, item.title, names(item.artists.orEmpty().map { it.name }).ifBlank { item.year?.toString() }, item.thumbnail)
+        is PlaylistItem -> Item.Collection(Item.Kind.Playlist, item.id, item.title, item.author?.name, item.thumbnail)
+        is ArtistItem -> Item.Collection(Item.Kind.Artist, item.id, item.title, "Artist", item.thumbnail)
+        else -> null
+    }
+
+    data class Home(val chips: List<HomePage.Chip>, val shelves: List<Shelf>)
+
+    suspend fun home(params: String? = null): Result<Home> = YouTube.home(params = params).map { page ->
+        Home(
+            chips = page.chips.orEmpty(),
+            shelves = page.sections.mapNotNull { s ->
+                val items = s.items.mapNotNull(::toItem)
+                if (items.isEmpty()) null else Shelf(s.title, items)
+            },
+        )
+    }
+
+    suspend fun search(query: String, filter: YouTube.SearchFilter): Result<List<Item>> =
+        YouTube.search(query, filter).map { r -> r.items.mapNotNull(::toItem) }
+
+    suspend fun collection(c: Item.Collection): Result<CollectionPage> = when (c.kind) {
+        Item.Kind.Album -> YouTube.album(c.id).map { p ->
+            CollectionPage(
+                title = p.album.title,
+                subtitle = listOfNotNull(names(p.album.artists.orEmpty().map { it.name }).ifBlank { null }, p.album.year?.toString(), "${p.songs.size} songs").joinToString(" · "),
+                artUrl = p.album.thumbnail ?: c.artUrl,
+                round = false,
+                // Album tracks often come without art; the album's cover stands in
+                songs = p.songs.map { s -> s.toTrack().let { if (it.artUrl == null) it.copy(artUrl = p.album.thumbnail) else it } },
+            )
+        }
+        Item.Kind.Playlist -> YouTube.playlist(c.id).map { p ->
+            CollectionPage(
+                title = p.playlist.title,
+                subtitle = listOfNotNull(p.playlist.author?.name, "${p.songs.size} songs").joinToString(" · "),
+                artUrl = p.playlist.thumbnail ?: c.artUrl,
+                round = false,
+                songs = p.songs.map { it.toTrack() },
+            )
+        }
+        Item.Kind.Artist -> YouTube.artist(c.id).map { p ->
+            val songs = p.sections.flatMap { s -> s.items.filterIsInstance<SongItem>() }.map { it.toTrack() }
+            CollectionPage(
+                title = p.artist.title,
+                subtitle = "Artist",
+                artUrl = p.artist.thumbnail ?: c.artUrl,
+                round = true,
+                songs = songs,
+            )
+        }
+    }
+
+    suspend fun libraryPlaylists(): Result<List<Item>> =
+        YouTube.library("FEmusic_liked_playlists").map { p -> p.items.mapNotNull(::toItem) }
+
+    val likedMusic = Item.Collection(Item.Kind.Playlist, "LM", "Liked Music", "Your likes", null)
+}

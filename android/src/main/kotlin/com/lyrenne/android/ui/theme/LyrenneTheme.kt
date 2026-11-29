@@ -56,14 +56,19 @@ private val LyrenneDark = darkColorScheme(
 )
 
 private val LyrenneShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(6.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(18.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable
 fun LyrenneTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = LyrenneDark, shapes = LyrenneShapes, content = content)
+    MaterialTheme(
+        colorScheme = LyrenneDark,
+        shapes = LyrenneShapes,
+        typography = LyrenneTypography,
+        content = content,
+    )
 }

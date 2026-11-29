@@ -94,7 +94,7 @@ object LiveLyrics {
         }
         val positionMs = PlayerHub.state.value.positionMs
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_lyrenne_note)
+            .setSmallIcon(R.drawable.ic_stat_lyrenne)
             .setContentTitle(line.title)
             .setContentText(line.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(line.text))

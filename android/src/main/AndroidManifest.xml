@@ -59,7 +59,7 @@
         <service
             android:name=".surfaces.PlaybackTileService"
             android:exported="true"
-            android:icon="@drawable/ic_lyrenne_note"
+            android:icon="@drawable/ic_stat_lyrenne"
             android:label="Lyrenne"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

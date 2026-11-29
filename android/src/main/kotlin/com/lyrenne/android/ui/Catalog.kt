@@ -75,16 +75,24 @@ object Catalog {
         else -> null
     }
 
-    data class Home(val chips: List<HomePage.Chip>, val shelves: List<Shelf>)
+    data class Home(val chips: List<HomePage.Chip>, val shelves: List<Shelf>, val continuation: String?)
+
+    private fun shelvesOf(page: HomePage) = page.sections.mapNotNull { s ->
+        val items = s.items.mapNotNull(::toItem)
+        if (items.isEmpty()) null else Shelf(s.title, items)
+    }
 
     suspend fun home(params: String? = null): Result<Home> = YouTube.home(params = params).map { page ->
-        Home(
-            chips = page.chips.orEmpty(),
-            shelves = page.sections.mapNotNull { s ->
-                val items = s.items.mapNotNull(::toItem)
-                if (items.isEmpty()) null else Shelf(s.title, items)
-            },
-        )
+        Home(chips = page.chips.orEmpty(), shelves = shelvesOf(page), continuation = page.continuation)
+    }
+
+    /** The next page of the home feed, appended under what is already shown. */
+    suspend fun homeMore(home: Home): Result<Home> {
+        val token = home.continuation ?: return Result.success(home)
+        return YouTube.home(continuation = token).map { page ->
+            val seen = home.shelves.map { it.title }.toSet()
+            home.copy(shelves = home.shelves + shelvesOf(page).filter { it.title !in seen }, continuation = page.continuation)
+        }
     }
 
     suspend fun search(query: String, filter: YouTube.SearchFilter): Result<List<Item>> =

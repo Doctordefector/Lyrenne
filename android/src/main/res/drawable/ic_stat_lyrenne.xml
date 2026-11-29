@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Lyrenne lyre (desktop icon-small.svg) as a one-colour status icon: the media notification,
+     the Quick Settings tile. Scaled up to fill the 24 dp canvas, strings thickened from 8 to 14
+     units so they survive at notification size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256"
+        android:pivotY="268"
+        android:scaleX="1.5"
+        android:scaleY="1.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M213,146h14v206h-14z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M235,146h14v206h-14z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M257,146h14v206h-14z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M279,146h14v206h-14z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M203,352C130,306 122,210 164,134L187,145C152,214 160,298 222,340Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M309,352C382,306 390,210 348,134L325,145C360,214 352,298 290,340Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M147,133L365,133L373,146L365,161L147,161L139,146Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M196,330C220,344 292,344 316,330C314,384 292,404 256,404C220,404 198,384 196,330Z" />
+    </group>
+</vector>

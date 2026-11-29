@@ -104,7 +104,17 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
         Catalog.home(params).onSuccess { home = it }.onFailure { error = it.message }
     }
     val playing = playingId()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // YouTube sends the feed in pages: fetch the next one as the end comes into view, up to six
+    var pages by remember(chip, signedIn) { mutableStateOf(1) }
+    val nearEnd by remember { androidx.compose.runtime.derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 3 } == true } }
+    LaunchedEffect(nearEnd, home?.continuation) {
+        val h = home ?: return@LaunchedEffect
+        if (nearEnd && h.continuation != null && pages < 6) {
+            Catalog.homeMore(h).onSuccess { home = it; pages++ }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = BottomClearance)) {
         item {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 20.dp, bottom = 12.dp),
@@ -134,14 +144,34 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collection
         when {
             h == null && error != null -> item { Message("Home did not load. ${error.orEmpty()}") }
             h == null -> item { HomeSkeleton() }
-            else -> h.shelves.forEachIndexed { i, shelf ->
-                item(key = "shelf$i${shelf.title}") {
-                    if (i == 0 && shelf.items.any { it is Item.Song }) QuickGrid(shelf, playing, onOpen)
-                    else ShelfRow(shelf, playing, onOpen)
-                    Spacer(Modifier.height(LyrenneTokens.sectionGap))
+            else -> {
+                h.shelves.forEachIndexed { i, shelf ->
+                    item(key = "shelf$i${shelf.title}") {
+                        if (i == 0 && shelf.items.any { it is Item.Song }) QuickGrid(shelf, playing, onOpen)
+                        else ShelfRow(shelf, playing, onOpen)
+                        Spacer(Modifier.height(LyrenneTokens.sectionGap))
+                    }
                 }
+                item(key = "footer") { MadeBy(loadingMore = h.continuation != null && pages < 6) }
             }
         }
+    }
+}
+
+/** The end of the feed: a lyre, and who made it. */
+@Composable
+fun MadeBy(loadingMore: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (loadingMore) {
+            Skeleton(Modifier.padding(horizontal = LyrenneTokens.gutter).fillMaxWidth().height(LyrenneTokens.tileWidth))
+            Spacer(Modifier.height(24.dp))
+        }
+        Icon(
+            androidx.compose.ui.res.painterResource(com.lyrenne.android.R.drawable.ic_stat_lyrenne), null,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), modifier = Modifier.size(28.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text("Made by Andre with love", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

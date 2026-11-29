@@ -73,6 +73,12 @@ class PlaybackService : MediaSessionService() {
         // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
         player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
         session = MediaSession.Builder(this, player).build()
+        // Our lyre in the notification's corner, not Media3's generic play glyph
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(com.lyrenne.android.R.drawable.ic_stat_lyrenne)
+            }
+        )
         if (DeviceProfile.current.value.isNothing && com.lyrenne.android.settings.Prefs.glyphShow.value) GlyphShow.start(this)
         // From the service, not an activity, so the deck reaches the other screen even when the
         // main UI was never opened (playback resumed from the notification or a headset)

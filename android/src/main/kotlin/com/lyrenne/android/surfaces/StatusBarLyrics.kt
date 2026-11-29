@@ -47,7 +47,7 @@ object StatusBarLyrics {
     }
 
     private suspend fun publish(context: Context) {
-        val logo = runCatching { ProviderLogo.fromDrawable(context, R.drawable.ic_lyrenne_note) }.getOrNull()
+        val logo = runCatching { ProviderLogo.fromDrawable(context, R.drawable.ic_stat_lyrenne) }.getOrNull()
         val provider = LyriconFactory.createProvider(context, logo = logo)
         provider.register()
         val player = provider.player

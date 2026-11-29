@@ -117,18 +117,18 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpe
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = BottomClearance)) {
         item {
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 4.dp, top = 20.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(greeting(), style = MaterialTheme.typography.displayMedium, modifier = Modifier.weight(1f))
-                if (!signedIn) {
-                    Text(
-                        "Sign in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clip(CircleShape).clickable(onClick = onSignIn).padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+            // Buttons on a slim row of their own, so the greeting always has the full width
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (!signedIn) {
+                        Text(
+                            "Sign in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(CircleShape).clickable(onClick = onSignIn).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    com.lyrenne.android.ui.LocalHeaderActions.current()
                 }
-                com.lyrenne.android.ui.LocalHeaderActions.current()
+                Text(greeting(), style = MaterialTheme.typography.displayMedium)
             }
         }
         val h = home

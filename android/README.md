@@ -36,7 +36,14 @@ configure exactly as before.
 | **Glyph light show**: strips pulse with bass and fill with song progress; Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/`, `src/nothing/` |
 | **Audio tap**: our own decoded PCM through a TeeAudioProcessor, three bands plus beat, latency compensated. No microphone permission | `audio/AudioTap.kt` |
 
-Not yet verified on real hardware: no Thor, Nothing phone or foldable has run this yet.
+Verified on an Android 15 emulator with a simulated 1240x1080 second display (the Thor's bottom
+screen size, `adb shell settings put global overlay_display_devices "1240x1080/240"`): search,
+lyrics, the deck on the second display, the refused-stream message. **Not verified:** signed-in
+playback (signed out, YouTube's CDN answers 403 from this network, the same as on desktop), and
+anything on a real Thor, Nothing phone or foldable.
+
+Android can do one thing the desktop cannot: generate PoTokens with BotGuard in a WebView. That
+would let the web clients play signed out. Worth doing once sign-in is proven.
 
 ## Can we build the ideas? (researched 2026-11-29)
 

@@ -158,7 +158,7 @@ object MacNowPlaying {
                 if (song?.id != imageSongId) {
                     imageSongId = song?.id
                     setArtwork(null)
-                    val url = song?.thumbnailUrl
+                    val url = com.lyrenne.desktop.art.ArtUrl.sized(song?.thumbnailUrl, 544)
                     if (song != null && url != null) scope?.launch {
                         val file = com.lyrenne.desktop.integration.SystemMediaSession.cacheArtwork(url)
                         if (file != null && imageSongId == song.id && setArtwork(file)) {

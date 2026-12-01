@@ -39,7 +39,8 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Search with filters (songs, videos, albums, artists, playlists) + suggestions
 - Audio playback via VLC (streaming + local files)
 - Download management with progress tracking, resume after interruption, auto-retry, and per-playlist folders
-- Queue management (add, remove, shuffle, repeat, play next)
+- Queue management (add, remove, shuffle, repeat, play next). Remove and Clear in the queue panel act at once and offer Undo for 6 s (`DesktopPlayer.undoQueueChange`, `QueueUndoTest`)
+- An album's or playlist's download button shows where its songs stand (`CollectionDownloadButton`): asks before 10 or more, a progress ring that stops while it works, Retry for failed songs, Remove once all are on disk (`CollectionDownloadTest`)
 - Media key shortcuts (space, Ctrl+P, Ctrl+Right/Left, Ctrl+S, Ctrl+R, hardware media keys)
 - Text field focus detection — keyboard shortcuts suppressed while typing
 - Settings UI with persistence (properties file)
@@ -82,7 +83,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Hide explicit content filter (search, home, explore, browse)
 - Quick picks home section (radio seeded from last listen event, setting; hidden when YouTube's feed has its own)
 - Randomize home sections (setting)
-- Lyrics: 5-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript)
+- Lyrics: 5-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript). KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
 - Lyrics customization (text size 12-32pt, alignment left/center/right, click-to-seek toggle)
 - Lyrics timing per song, editing or writing lyrics by hand (LRC or plain, or a loaded .lrc), and romanization under lines in other scripts. See Lyrics: timing, editing, romanization
 - Recognition history (RecognitionHistory table, list on Ready state, play from history)
@@ -362,6 +363,12 @@ interpolate something; assign a new variable at the top of the script instead.
   `cacheSize` preference, which until then was stored, saved and shown in Settings while nothing
   read it. The memory cache is a fixed 64 MB rather than a percentage of heap, so changing the heap
   cap cannot silently resize it.
+- **Covers are fetched at the size they are drawn** (`art/ArtUrl.kt`, `ArtSizeInterceptor` in that
+  loader). Innertube's URLs carry whatever size their list needed, often 60 or 120 px, and were
+  stretched over the player, Stage and detail headers. The interceptor rewrites the `=wN-hN` / `=sN`
+  suffix on Google's image hosts to the drawn size, rounded up to 120/226/544/800/1200 so the caches
+  share entries. Video stills stay on `mqdefault` (see `squareCropFriendly`): hqdefault is 4:3 with
+  black bars. Media sessions and Discord ask for 544 / 512. Android and iPad do the same.
 - **`-Xmx512m` is set in `build.gradle.kts`.** Without a ceiling the JVM takes a quarter of physical
   RAM (8 GB on a 32 GB machine), GC never has a reason to run, and a measured install sat at 455 MB.
 - **G1 and the JIT are trimmed too** (same `jvmArgs`, so Windows and the Linux packages both get
@@ -878,9 +885,14 @@ a pending read on a synchronous pipe handle blocks writes on it.
 ## Development Notes
 - VLC must be installed on the system for playback to work (bundled VLC also supported)
 - Stream URLs come from `ContentAwareFallbackStrategy`'s client chain (innertube). Each URL is checked
-  with a one-byte request (`DownloadManager.streamStatus`) before use, and a refused one moves on to the
-  next client: an OK player response can carry a URL YouTube 403s (issue #17). If none pass, the first
-  URL is used anyway. Every client's outcome is logged at INFO (`Stream <id>: ...` / `Download <id>: ...`)
+  with an open-ended `Range: bytes=0-` request (`DownloadManager.streamStatus`, status line only, then
+  the call is cancelled) before use, and a refused one moves on to the next client: an OK player
+  response can carry a URL YouTube 403s (issue #17). It was `bytes=0-0` until 2026-12, when some
+  clients' URLs began serving the first 512 KB and refusing anything longer, which a one-byte check
+  passes. If none pass, the first URL is used anyway. Every client's outcome is logged at INFO
+  (`Stream <id>: ...` / `Download <id>: ...`)
+- Signed out, `AuthManager.ensureVisitorData()` fetches a visitor ID before the first stream (signed in it
+  comes with the credentials). Without one most clients answer with a bot check
 - The check is OkHttp's request, not VLC's, so it can pass a URL VLC is then refused. VLC's `error`
   event therefore retries once per start of a song: refused at 0:00, `getStreamUrl(skip = ...)` asks the
   other clients (`lastStreamClient` remembers which gave the URL); died mid-song, a fresh URL resumes

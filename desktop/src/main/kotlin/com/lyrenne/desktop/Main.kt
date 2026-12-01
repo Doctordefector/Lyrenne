@@ -85,6 +85,8 @@ private fun configureImageLoader() {
                     .maxSizeBytes(PreferencesManager.preferences.value.cacheSize)
                     .build()
             }
+            // Covers are fetched at the size they are drawn, not the list's 60-120 px thumbnail
+            .components { add(com.lyrenne.desktop.art.ArtSizeInterceptor()) }
             .build()
     }
 }

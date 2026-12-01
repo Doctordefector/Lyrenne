@@ -427,9 +427,7 @@ object DiscordRPC {
                 val title = escapeJson(song.title)
                 val artist = escapeJson(song.artist)
                 val album = escapeJson(song.album ?: song.title)
-                val thumbnailUrl = song.thumbnailUrl
-                    ?.replace("w60-h60", "w512-h512")
-                    ?.replace("w120-h120", "w512-h512")
+                val thumbnailUrl = com.lyrenne.desktop.art.ArtUrl.sized(song.thumbnailUrl, 512)
                     ?.let { escapeJson(it) }
                 val ytUrl = escapeJson("https://music.youtube.com/watch?v=${song.id}")
                 // With an end timestamp Discord renders a progress bar instead of a count-up

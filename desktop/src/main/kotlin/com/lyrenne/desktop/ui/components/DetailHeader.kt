@@ -97,7 +97,11 @@ fun DetailHeader(
     circleArt: Boolean = false,
     subtitle: @Composable () -> Unit = {},
     below: @Composable () -> Unit = {},
-    more: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null
+    more: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+    /** The collection's song ids: given, the download button shows progress, stop and remove. */
+    downloadIds: List<String>? = null,
+    /** False while a playlist still has pages to load, so "all downloaded" cannot be known yet. */
+    downloadComplete: Boolean = true,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         val artSize = if (maxWidth < 560.dp) 128.dp else 184.dp
@@ -142,7 +146,9 @@ fun DetailHeader(
                             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle") }
                         }
                     }
-                    if (onDownload != null) {
+                    if (onDownload != null && downloadIds != null) {
+                        CollectionDownloadButton(downloadIds, title, onDownload, downloadComplete)
+                    } else if (onDownload != null) {
                         Tip("Download all") {
                             IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "Download all") }
                         }

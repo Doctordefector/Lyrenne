@@ -684,6 +684,8 @@ class DesktopPlayer {
     /** [skip]: client names not to ask, because VLC was just refused the URL one of them gave. */
     private suspend fun getStreamUrl(videoId: String, skip: Set<String> = emptySet()): String? {
         return try {
+            // Signed out, nothing else sets the visitor ID most clients now insist on
+            com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
             var unchecked: Pair<String, String>? = null
             // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
             // clients, and it is the one of those the default chain lacks (issue #22)
@@ -1081,6 +1083,43 @@ class DesktopPlayer {
         )
         // Auto-save queue on every state change
         saveQueue()
+    }
+
+    /** The queue as it stood, so a removal or a clear can be undone ([undoQueueChange]). */
+    class QueueSnapshot internal constructor(
+        internal val queue: List<SongInfo>,
+        internal val originalQueue: List<SongInfo>,
+        internal val currentIndex: Int,
+        internal val shuffleEnabled: Boolean,
+        internal val radioStarted: Boolean,
+        internal val playedAlone: Boolean,
+    )
+
+    fun queueSnapshot() = QueueSnapshot(
+        queue.toList(), originalQueue.toList(), currentIndex, shuffleEnabled, radioStarted, playedAlone
+    )
+
+    /**
+     * Undo for the queue panel: puts the queue back as it was [before] a removal or a clear that
+     * left it as [after]. Songs appended since (autoplay topping up) stay, at the end. Returns false
+     * and changes nothing when the queue has moved on in any other way (another song playing,
+     * shuffle switched, another edit), since the old order no longer describes what plays.
+     */
+    fun undoQueueChange(before: QueueSnapshot, after: QueueSnapshot): Boolean {
+        if (shuffleEnabled != after.shuffleEnabled || currentIndex != after.currentIndex) return false
+        if (queue.size < after.queue.size || queue.subList(0, after.queue.size) != after.queue) return false
+        val added = queue.drop(after.queue.size)
+        queue.clear()
+        queue.addAll(before.queue + added)
+        originalQueue.clear()
+        originalQueue.addAll(before.originalQueue)
+        if (shuffleEnabled && before.originalQueue.isNotEmpty()) originalQueue.addAll(added)
+        currentIndex = before.currentIndex
+        radioStarted = before.radioStarted
+        playedAlone = before.playedAlone
+        syncOriginalQueue()
+        updateQueueState()
+        return true
     }
 
     fun removeFromQueue(index: Int) {

@@ -74,11 +74,11 @@ object LyricsManager {
             val effectiveDuration = if (durationSec <= 0) -1 else durationSec
 
             // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube Lyrics → YouTube Transcript
-            val result = tryBetterLyrics(title, artist, effectiveDuration, album)
-                ?: tryLrcLib(title, artist, effectiveDuration, album)
-                ?: tryKuGou(title, artist, effectiveDuration, album)
-                ?: tryYouTubeLyrics(songId)
-                ?: tryYouTubeTranscript(songId)
+            val result = tryBetterLyrics(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryLrcLib(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryKuGou(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryYouTubeLyrics(songId).unlessNotice()
+                ?: tryYouTubeTranscript(songId).unlessNotice()
 
             // A lookup cancelled by a track change must not write over the next one's state.
             ensureActive()
@@ -134,7 +134,7 @@ object LyricsManager {
             ).awaitAll().flatten()
 
             found
-                .filter { it.text.isNotBlank() }
+                .filter { it.text.isNotBlank() && !LyricsPlaceholder.isNotice(it.text) }
                 .distinctBy { it.text.trim() }
                 .sortedWith(compareByDescending<LyricsCandidate> { it.hasWordTiming }.thenByDescending { it.isSynced })
         }
@@ -289,6 +289,16 @@ object LyricsManager {
             Timber.d("YouTube transcript failed: ${e.message}")
             null
         }
+    }
+
+    /**
+     * A provider's answer, or null when it is only an instrumental notice (KuGou's "纯音乐，请欣赏"),
+     * which used to sit on screen as the song's lyrics. Null lets the chain try the next provider.
+     */
+    private fun Pair<String, String>?.unlessNotice(): Pair<String, String>? {
+        if (this == null || !LyricsPlaceholder.isNotice(first)) return this
+        Timber.i("Lyrics: $second sent an instrumental notice, not lyrics")
+        return null
     }
 
     fun clear() {

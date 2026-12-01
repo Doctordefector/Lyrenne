@@ -449,13 +449,15 @@ private fun SongsTab(
                     SecondaryAction("Shuffle", Icons.Default.Shuffle, onClick = { scope.launch { player.playQueue(songInfos.shuffled()) } })
                     if (showLikedOnly) {
                         // The Liked Songs row among the playlists had this, and that row is gone.
-                        Tip("Download all") {
-                            IconButton(onClick = {
+                        com.lyrenne.desktop.ui.components.CollectionDownloadButton(
+                            songIds = songInfos.map { it.id },
+                            title = com.lyrenne.desktop.ui.AutoPlaylistType.LIKED.title,
+                            onDownload = {
                                 DownloadManager.queueDownloads(
                                     songInfos, subfolder = com.lyrenne.desktop.ui.AutoPlaylistType.LIKED.title
                                 )
-                            }) { Icon(Icons.Outlined.Download, "Download all") }
-                        }
+                            }
+                        )
                     }
                     Spacer(Modifier.weight(1f))
                     Text(

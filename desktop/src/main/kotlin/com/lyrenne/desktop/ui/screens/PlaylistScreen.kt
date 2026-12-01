@@ -225,6 +225,8 @@ fun PlaylistScreen(
                                     )
                                 }
                             },
+                            downloadIds = allSongs.map { it.id },
+                            downloadComplete = continuation == null,
                             below = { CarExportStatus() },
                             more = { close ->
                                 DropdownMenuItem(

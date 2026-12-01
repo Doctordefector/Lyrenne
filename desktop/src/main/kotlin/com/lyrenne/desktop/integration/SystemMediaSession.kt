@@ -157,7 +157,8 @@ object SystemMediaSession {
                 currentArtwork = fallbackArtwork()
                 publishMetadata(state)
                 artworkJob = scope?.launch {
-                    val artwork = song.thumbnailUrl?.let { cacheArtwork(it) } ?: return@launch
+                    // The list's 60-120 px thumbnail looked soft on the Windows flyout and lock screen
+                    val artwork = com.lyrenne.desktop.art.ArtUrl.sized(song.thumbnailUrl, 544)?.let { cacheArtwork(it) } ?: return@launch
                     if (currentSongId == song.id) {
                         currentArtwork = artwork
                         publishMetadata(player.state.value)

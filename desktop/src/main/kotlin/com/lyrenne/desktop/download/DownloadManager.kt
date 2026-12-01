@@ -271,6 +271,35 @@ object DownloadManager {
     }
 
     /**
+     * Stop these songs' downloads (an album's or playlist's stop button); the rest of the queue
+     * carries on. One flow update and one transaction for the lot, however long the list.
+     */
+    fun cancelDownloads(songIds: Collection<String>) {
+        val ids = songIds.toSet()
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            downloadJobs.remove(id)?.cancel()
+            subfolders.remove(id)
+        }
+        _downloadQueue.update { queue -> queue.filter { it.id !in ids } }
+        _activeDownloads.update { downloads -> downloads - ids }
+        scope.launch { DatabaseHelper.transaction { ids.forEach { DatabaseHelper.removeFromDownloadQueue(it) } } }
+    }
+
+    /** Requeue those of [songIds] parked as ERROR. */
+    fun retryDownloads(songIds: Collection<String>) {
+        val failed = _activeDownloads.value
+        songIds.filter { failed[it]?.status == DownloadStatus.ERROR }.forEach { retryDownload(it) }
+    }
+
+    /** Delete these songs' files (an album's or playlist's "remove downloads"), off the caller's thread. */
+    fun deleteDownloads(songIds: Collection<String>) {
+        val ids = songIds.toList()
+        if (ids.isEmpty()) return
+        scope.launch { DatabaseHelper.transaction { ids.forEach { deleteDownload(it) } } }
+    }
+
+    /**
      * Stop everything in flight and empty the queue.
      *
      * The processing loop is cancelled too. Cancelling only the per-song jobs left the loop
@@ -500,6 +529,8 @@ object DownloadManager {
     private val fallbackStrategy = ContentAwareFallbackStrategy()
 
     internal suspend fun getStreamInfo(videoId: String): StreamInfo? {
+        // Signed out, nothing else sets the visitor ID most clients now insist on
+        com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
         var unchecked: StreamInfo? = null
         // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
         // clients, and it is the one of those the default chain lacks (issue #22)
@@ -560,13 +591,20 @@ object DownloadManager {
     private val probeClient = httpClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
     /**
-     * HTTP status for the first byte of a stream URL, or null if it could not be reached. A player
-     * response can be OK while its URL is refused (issue #17: every song 403'd in VLC), so both
-     * resolvers check a URL before using it and move on to the next client when it fails.
+     * HTTP status for a stream URL, or null if it could not be reached. A player response can be
+     * OK while its URL is refused (issue #17: every song 403'd in VLC), so both resolvers check a
+     * URL before using it and move on to the next client when it fails.
+     *
+     * The check asks from byte 0 to the end, the way VLC opens a stream, and reads only the status
+     * line. A one-byte request is not enough: since 2026-12 some clients' URLs serve the first
+     * 512 KB and 403 anything longer, so `bytes=0-0` passed URLs the player was then refused (the
+     * Android app hit this first, 7928950b2).
      */
     internal fun streamStatus(url: String): Int? = try {
-        probeClient.newCall(Request.Builder().url(url).header("Range", "bytes=0-0").build())
-            .execute().use { it.code }
+        val call = probeClient.newCall(Request.Builder().url(url).header("Range", "bytes=0-").build())
+        // Cancelled once the status is in: closing an unread open-ended body would otherwise
+        // have OkHttp read on for up to 100 ms to keep the connection, megabytes of audio
+        call.execute().use { response -> response.code.also { call.cancel() } }
     } catch (e: Exception) {
         null
     }

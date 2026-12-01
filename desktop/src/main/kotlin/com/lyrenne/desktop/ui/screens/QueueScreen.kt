@@ -2,7 +2,6 @@ package com.lyrenne.desktop.ui.screens
 
 import com.lyrenne.desktop.ui.components.Tip
 import com.lyrenne.desktop.ui.components.TrackRow
-import com.lyrenne.desktop.ui.components.ConfirmDialog
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,15 +43,12 @@ fun QueueScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var confirmClear by remember { mutableStateOf(false) }
-    if (confirmClear) {
-        ConfirmDialog(
-            title = "Clear queue?",
-            text = "Everything after the playing song is removed.",
-            confirmLabel = "Clear",
-            onConfirm = { player.clearQueue() },
-            onDismiss = { confirmClear = false }
-        )
+    // Removing and clearing act at once and offer Undo, instead of asking first
+    var undo by remember { mutableStateOf<QueueUndo?>(null) }
+    fun withUndo(message: String, change: () -> Unit) {
+        val before = player.queueSnapshot()
+        change()
+        undo = QueueUndo(message, before, player.queueSnapshot())
     }
 
     val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
@@ -79,6 +75,7 @@ fun QueueScreen(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp
     ) {
+      Box(Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header
             Row(
@@ -143,7 +140,7 @@ fun QueueScreen(
                     // Clear queue button
                     Tip("Clear queue") {
                         IconButton(
-                            onClick = { confirmClear = true },
+                            onClick = { withUndo("Queue cleared") { player.clearQueue() } },
                             enabled = state.queue.size > 1
                         ) {
                             Icon(Icons.Default.ClearAll, "Clear queue")
@@ -260,7 +257,7 @@ fun QueueScreen(
                                 }
                             },
                             onRemove = {
-                                player.removeFromQueue(queueIndex)
+                                withUndo("Removed ${song.title}") { player.removeFromQueue(queueIndex) }
                             },
                             onDragStart = {
                                 draggedIndex = displayIndex
@@ -319,6 +316,73 @@ fun QueueScreen(
                         }
                     }
                 }
+            }
+        }
+        QueueUndoBar(
+            undo = undo,
+            onUndo = { u ->
+                undo = null
+                player.undoQueueChange(u.before, u.after)
+            },
+            onTimeout = { u -> if (undo === u) undo = null },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+        )
+      }
+    }
+}
+
+/** What the queue panel's Undo puts back: the queue [before] a change that left it as [after]. */
+private class QueueUndo(
+    val message: String,
+    val before: DesktopPlayer.QueueSnapshot,
+    val after: DesktopPlayer.QueueSnapshot,
+)
+
+/** "Queue cleared  Undo" for six seconds after a removal or a clear. */
+@Composable
+private fun QueueUndoBar(
+    undo: QueueUndo?,
+    onUndo: (QueueUndo) -> Unit,
+    onTimeout: (QueueUndo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LaunchedEffect(undo) {
+        val shown = undo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(6_000)
+        onTimeout(shown)
+    }
+    // Keeps the last message on screen while it fades out
+    var last by remember { mutableStateOf<QueueUndo?>(null) }
+    if (undo != null) last = undo
+    androidx.compose.animation.AnimatedVisibility(
+        visible = undo != null,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val u = last ?: return@AnimatedVisibility
+        Surface(
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shape = MaterialTheme.shapes.extraLarge,
+            shadowElevation = 6.dp
+        ) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    u.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = { onUndo(u) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)
+                ) { Text("Undo") }
             }
         }
     }

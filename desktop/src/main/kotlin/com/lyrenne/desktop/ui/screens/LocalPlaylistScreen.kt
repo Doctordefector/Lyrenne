@@ -139,6 +139,7 @@ fun LocalPlaylistScreen(
                     onPlay = playAll,
                     onShuffle = { scope.launch { player.playQueue(ordered.shuffled()) } },
                     onDownload = { DownloadManager.queueDownloads(ordered, subfolder = playlist?.name) },
+                    downloadIds = ordered.map { it.id },
                     below = { CarExportStatus() },
                     more = { close ->
                         DropdownMenuItem(
@@ -303,6 +304,7 @@ fun AutoPlaylistScreen(
                     onDownload = if (type == AutoPlaylistType.DOWNLOADED) null else {
                         { DownloadManager.queueDownloads(songInfos, subfolder = type.title) }
                     },
+                    downloadIds = songInfos.map { it.id },
                     more = { close ->
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },

@@ -116,6 +116,7 @@ fun AlbumScreen(
                             // The already-downloaded filter used to run here, one database read
                             // per song on the UI thread. queueDownloads does it off-thread now.
                             onDownload = { DownloadManager.queueDownloads(songInfos, subfolder = page.album.title) },
+                            downloadIds = songInfos.map { it.id },
                             subtitle = {
                                 page.album.artists?.let { artists -> ArtistLinks(artists, onArtistClick) }
                             },

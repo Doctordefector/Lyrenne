@@ -36,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val resolved = ConcurrentHashMap<String, Pair<ResolvedStream, Long>>()
+    /** Per song, the clients whose URL the player was refused; the next resolve skips them. */
+    private val refused = ConcurrentHashMap<String, Set<String>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -46,7 +48,7 @@ class PlaybackService : MediaSessionService() {
             com.lyrenne.android.download.Downloads.fileFor(id)?.let { return@Factory spec.withUri(Uri.fromFile(it)) }
             val now = System.currentTimeMillis()
             val stream = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
-                ?: runBlocking { StreamResolver.resolve(id) }?.also { resolved[id] = it to now }
+                ?: runBlocking { StreamResolver.resolve(id, refused[id].orEmpty()) }?.also { resolved[id] = it to now }
                 ?: throw IOException("No playable stream for $id")
             // The CDN refuses a URL fetched with another client's User-Agent (HTTP 403)
             spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(mapOf("User-Agent" to stream.userAgent))
@@ -75,6 +77,9 @@ class PlaybackService : MediaSessionService() {
             .build()
         // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
         player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) = recover(player, error)
+        })
         com.lyrenne.android.audio.Eq.attach(player)
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
             // One command of our own: the sleep timer's "end of song", which needs ExoPlayer's
@@ -112,6 +117,31 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    /**
+     * A refused stream (HTTP 403 and friends) is dropped from the cache, so the URL that failed is
+     * never handed to the player again, and the song is retried once through the other clients,
+     * from where it stopped. Without this a refused URL stayed cached for 30 minutes and every
+     * "try again" replayed it.
+     */
+    private fun recover(player: ExoPlayer, error: androidx.media3.common.PlaybackException) {
+        if (error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED &&
+            error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+        ) return
+        val id = player.currentMediaItem?.mediaId ?: return
+        val stream = resolved.remove(id)?.first ?: return
+        val skip = refused[id].orEmpty()
+        if (stream.client.isEmpty() || stream.client in skip) {
+            // Already retried: start clean, so the user's own retry asks every client again
+            refused.remove(id)
+            return
+        }
+        refused[id] = skip + stream.client
+        timber.log.Timber.i("Stream $id: player refused ${stream.client} (${error.errorCodeName}), trying the other clients")
+        player.prepare()
+        player.play()
+    }
 
     override fun onDestroy() {
         com.lyrenne.android.audio.Eq.release()

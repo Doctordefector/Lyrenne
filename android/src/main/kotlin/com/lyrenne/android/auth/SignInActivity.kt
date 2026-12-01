@@ -29,6 +29,8 @@ class SignInActivity : ComponentActivity() {
                     Timber.i("Signed in")
                     AccountStore.save(this@SignInActivity, cookie)
                     YouTube.cookie = cookie
+                    // The new account gets its own visitor ID and DATASYNC_ID on the next request
+                    Session.reset()
                     setResult(RESULT_OK)
                     finish()
                 }

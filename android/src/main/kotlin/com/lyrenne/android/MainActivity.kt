@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private fun signOut() {
         AccountStore.save(this, null)
         YouTube.cookie = null
+        com.lyrenne.android.auth.Session.reset()
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         signedIn.value = false

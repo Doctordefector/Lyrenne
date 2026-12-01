@@ -33,6 +33,7 @@ internal sealed interface DeckAction {
  *   new id, so it is found again by name
  * @param refused the display set a show last failed on (an emulator owns that screen); not retried
  *   until the set changes or playback starts again
+ * @param activityOn the display [com.lyrenne.android.screens.SecondScreenActivity] is up on, or null
  */
 internal fun deckAction(
     wanted: Boolean,
@@ -40,10 +41,15 @@ internal fun deckAction(
     extras: List<ExtraDisplay>,
     preferredName: String?,
     refused: List<ExtraDisplay>?,
+    activityOn: Int? = null,
 ): DeckAction {
     if (showingOn != null) return if (extras.none { it.id == showingOn }) DeckAction.Close else DeckAction.None
     if (!wanted || extras.isEmpty() || extras == refused) return DeckAction.None
-    return DeckAction.Open(extras.firstOrNull { it.name == preferredName } ?: extras.first())
+    // The deck activity already owns that screen: a presentation over it would be a second deck,
+    // and closing the top one would just reveal the other
+    val free = extras.filter { it.id != activityOn }
+    if (free.isEmpty()) return DeckAction.None
+    return DeckAction.Open(free.firstOrNull { it.name == preferredName } ?: free.first())
 }
 
 /**
@@ -104,6 +110,14 @@ object DeckPresenter {
         return ok
     }
 
+    /**
+     * The deck activity is opening on [displayId]: a presentation already there steps aside, so the
+     * screen never holds two decks. Not a close by the listener, so auto-open is not silenced.
+     */
+    fun yieldTo(displayId: Int) {
+        if (SecondScreenPresentation.shownOn == displayId) SecondScreenPresentation.close()
+    }
+
     /** The listener closed the deck: it stays closed until they open it or play something else. */
     fun hideManually() {
         wanted = false
@@ -124,7 +138,8 @@ object DeckPresenter {
     private fun sync() {
         val extras = DeviceProfile.current.value.extraDisplays
         val showingOn = SecondScreenPresentation.shownOn
-        when (val action = deckAction(wanted, showingOn, extras, preferredName, refused)) {
+        val activityOn = com.lyrenne.android.screens.SecondScreenActivity.shownOn
+        when (val action = deckAction(wanted, showingOn, extras, preferredName, refused, activityOn)) {
             DeckAction.None -> Unit
             DeckAction.Close -> {
                 Timber.i("Deck: display $showingOn went away, closing")

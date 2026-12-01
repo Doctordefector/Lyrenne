@@ -66,6 +66,9 @@ object LyricsRepository {
                 ensureActive()
                 if (raw == null) continue
                 val lines = LyricsParser.parse(raw)
+                // KuGou answers an instrumental with a one-line notice in Chinese, which then sat
+                // on screen as the song's lyrics. Not lyrics: try the next provider
+                if (lines != null && LyricsPlaceholder.isNotice(lines.map { it.text })) { Timber.i("Lyrics for ${track.id}: $name sent an instrumental notice"); continue }
                 if (!lines.isNullOrEmpty()) {
                     Timber.i("Lyrics for ${track.id} from $name")
                     publish(track.id, LyricsState(track.id, lines, loading = false, synced = true, source = name))

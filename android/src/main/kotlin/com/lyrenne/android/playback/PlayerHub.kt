@@ -448,8 +448,11 @@ object PlayerHub {
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artist)
-                .setArtworkUri(artUrl?.toUri())
+                .setArtworkUri(com.lyrenne.android.art.ArtUrl.sized(artUrl, LOCK_SCREEN_ART_PX)?.toUri())
                 .build()
         )
         .build()
+
+    /** The notification, lock screen and any other media session reader get a cover this big, not the list's thumbnail. */
+    private const val LOCK_SCREEN_ART_PX = 544
 }

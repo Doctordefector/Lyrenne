@@ -239,29 +239,19 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
         Spacer(Modifier.height(10.dp))
         Transport(now, big = true)
         Spacer(Modifier.height(24.dp))
-        lyricsWindow(now)?.let { (lines, current) ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(cardColor)
-                    .clickable(onClick = onExpandLyrics).padding(20.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        if (lyricsWindow(now) != null) {
+            // The real lyrics list in a card: scroll it, tap a line to jump there. Only the
+            // header opens full screen, so a tap meant for a line never throws the page away
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(cardColor)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Full screen lyrics", onClick = onExpandLyrics)
+                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text("Lyrics", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
                     Icon(Icons.Rounded.OpenInFull, "Full screen lyrics", tint = Lit.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
                 }
-                Spacer(Modifier.height(10.dp))
-                val lyricsState by com.lyrenne.android.lyrics.LyricsRepository.state.collectAsState()
-                val romanize by com.lyrenne.android.settings.Prefs.lyricsRomanize.flow.collectAsState()
-                lines.forEachIndexed { i, line ->
-                    val color = when {
-                        current == -1 -> Lit.copy(alpha = 0.85f) // plain lyrics, nothing being sung
-                        i == current -> Lit
-                        else -> Lit.copy(alpha = 0.5f)
-                    }
-                    Column(Modifier.padding(vertical = 3.dp)) {
-                        Text(line.text.ifBlank { "♪" }, style = LyrenneText.lyricsCard, color = color)
-                        if (romanize) Romanized(lyricsState.romanized[line.text], LyrenneText.lyricsCard, color)
-                    }
-                }
+                LyricsList(now, LyrenneText.lyricsCard, Modifier.fillMaxWidth().height(LYRICS_CARD_HEIGHT), sidePadding = 20.dp)
             }
         }
         UpNext(now, onQueue)
@@ -443,3 +433,6 @@ fun Transport(now: NowPlaying, big: Boolean) {
         ) { PlayerHub.cycleRepeat() }
     }
 }
+
+/** Tall enough for about five lines with the sung one a third of the way down, short enough to scroll past. */
+private val LYRICS_CARD_HEIGHT = 240.dp

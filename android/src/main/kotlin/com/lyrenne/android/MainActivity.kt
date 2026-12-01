@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
     private fun moveToOtherScreen(displayId: Int) {
         if (SecondScreenActivity.open(this, displayId)) {
             moveTaskToBack(true)
+            // Said once per move: the app just left this screen, and where it went is not obvious
+            android.widget.Toast.makeText(this, "Lyrenne is on the other screen. Its top-right buttons bring it back here or close it.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         val host = if (Build.VERSION.SDK_INT >= 31) applicationContext else this

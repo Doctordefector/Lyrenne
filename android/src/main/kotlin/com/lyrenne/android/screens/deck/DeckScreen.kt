@@ -52,7 +52,7 @@ import com.lyrenne.android.settings.Prefs
 internal val MinTouch = 56.dp
 
 /** The deck's modes, in swipe order. */
-internal enum class DeckPage(val label: String) { NOW("Now playing"), LYRICS("Lyrics"), PAD("Controls"), QUEUE("Queue"), VISUALIZER("Visualizer") }
+internal enum class DeckPage(val label: String) { NOW("Now playing"), LYRICS("Lyrics"), PAD("Controls"), QUEUE("Queue"), MUSIC("Pick music"), VISUALIZER("Visualizer") }
 
 /** Whatever belongs on an extra display of this [role]. */
 @Composable
@@ -64,7 +64,8 @@ fun SecondScreenContent(role: ScreenRole, modifier: Modifier = Modifier) = when 
 /**
  * The bottom-screen deck, for a 3.9 to 5 inch, near-square touch screen held below a game: a slim
  * now-playing header over a pager of modes. First comes Now (cover and controls beside live
- * karaoke lyrics), then full lyrics, a big control pad, the queue and a visualizer. Everything sits
+ * karaoke lyrics), then full lyrics, a big control pad, the queue, a music picker and a
+ * visualizer. With nothing playing it is the music picker alone. Everything sits
  * on the cover-tinted backdrop from design/LYRENNE_LOOK.md, like the phone player.
  */
 @Composable
@@ -79,6 +80,11 @@ fun DeckScreen(modifier: Modifier = Modifier) {
     val hues = com.lyrenne.android.ui.theme.rememberArtHues(now.track?.artUrl)
     Box(modifier) {
     com.lyrenne.android.ui.components.ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
+    // Nothing to control yet: the deck is a music picker until something plays
+    if (now.track == null && now.queue.isEmpty()) {
+        DeckPick(Modifier.fillMaxSize(), standalone = true)
+        return@Box
+    }
     Column(Modifier.fillMaxSize()) {
         // Now already shows the song large; the header is for the other pages
         if (pages[pager.currentPage] != DeckPage.NOW) DeckHeader(now)
@@ -89,6 +95,7 @@ fun DeckScreen(modifier: Modifier = Modifier) {
                 DeckPage.LYRICS -> com.lyrenne.android.ui.player.LyricsList(now, com.lyrenne.android.ui.theme.LyrenneText.lyricsPhone, pageModifier, sidePadding = 24.dp)
                 DeckPage.PAD -> DeckPad(now, pageModifier)
                 DeckPage.QUEUE -> DeckQueue(now, pageModifier)
+                DeckPage.MUSIC -> DeckPick(pageModifier)
                 DeckPage.VISUALIZER -> Visualizer(now.isPlaying, pageModifier.padding(16.dp))
             }
         }

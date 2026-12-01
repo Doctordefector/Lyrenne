@@ -76,7 +76,8 @@ fun KaraokeLine(line: LyricLine, position: () -> Long, isCurrent: Boolean, dim: 
 }
 
 /**
- * Full-screen lyrics. The current line is held a third of the way down; touching the list stops
+ * The synced lyrics list, full screen and in the player's lyrics card alike. The current line is
+ * held a third of the way down; touching the list stops
  * the follow, and it springs back after 4 s of quiet. Tap a line to seek there.
  */
 @Composable

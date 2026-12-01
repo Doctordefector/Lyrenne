@@ -37,7 +37,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -128,7 +128,10 @@ fun AppShell(
             if (e != null) { android.widget.Toast.makeText(context, e, android.widget.Toast.LENGTH_LONG).show(); com.lyrenne.android.library.Likes.clearError() }
         }
     }
-    val extra = device.extraDisplays.firstOrNull()?.id
+    // The display this window is on. Lyrenne opened on a Thor's bottom screen is on the extra
+    // display itself, and "move to the other screen" there would target its own screen
+    val ownDisplay = androidx.compose.ui.platform.LocalView.current.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
+    val extra = device.extraDisplays.firstOrNull { it.id != ownDisplay }?.takeIf { ownDisplay == android.view.Display.DEFAULT_DISPLAY }
 
     BackHandler(enabled = page != null && !playerOpen) { page = if (page == Page.Equalizer) Page.Settings else null }
     BackHandler(enabled = page == null && stack.isNotEmpty() && !playerOpen) { stack.removeAt(stack.lastIndex) }
@@ -136,9 +139,7 @@ fun AppShell(
     val headerActions: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (extra != null && onSecondScreen != null) {
-                IconButton(onClick = { onSecondScreen(extra) }) {
-                    Icon(Icons.Rounded.Tv, "Move Lyrenne to the other screen", tint = MaterialTheme.colorScheme.primary)
-                }
+                OtherScreenButton(otherScreenLabel(device.isSmallerThanMain(extra), device.isDualScreenHandheld)) { onSecondScreen(extra.id) }
             }
             IconButton(onClick = { page = Page.Settings }) {
                 Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -257,5 +258,32 @@ private fun NavItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
             tab.label, style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Which screen the header button sends Lyrenne to, in words. A television icon alone read as
+ * casting (AirPlay, Chromecast), not as "the other screen of this handheld".
+ */
+fun otherScreenLabel(extraIsSmaller: Boolean, dualScreenHandheld: Boolean): String = when {
+    // The Thor: the extra panel is the small one under the main screen
+    extraIsSmaller -> "Bottom screen"
+    // Pocket DS, Retroid Duo and the add-on: the big extra panel sits above
+    dualScreenHandheld -> "Top screen"
+    else -> "Other screen"
+}
+
+/** The labelled pill in the header that moves Lyrenne onto a handheld's other screen. */
+@Composable
+private fun OtherScreenButton(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+            .clickable(onClickLabel = "Move Lyrenne to the $label".lowercase().replaceFirstChar { it.uppercase() }, onClick = onClick)
+            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Splitscreen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }

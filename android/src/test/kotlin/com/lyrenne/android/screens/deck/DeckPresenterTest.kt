@@ -39,4 +39,12 @@ class DeckPresenterTest {
         assertEquals(DeckAction.None, deckAction(true, null, listOf(bottom), null, refused = listOf(bottom)))
         assertEquals(DeckAction.Open(bottom), deckAction(true, null, listOf(bottom, hdmi), null, refused = listOf(bottom)))
     }
+
+    @Test
+    fun neverOpensASecondDeckOverTheDeckActivity() {
+        // Playback started from the deck activity on the bottom screen, with auto-open on
+        assertEquals(DeckAction.None, deckAction(true, null, listOf(bottom), "Screen-2", null, activityOn = 4))
+        // Another extra display is still free
+        assertEquals(DeckAction.Open(hdmi), deckAction(true, null, listOf(bottom, hdmi), "Screen-2", null, activityOn = 4))
+    }
 }

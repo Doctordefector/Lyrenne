@@ -49,6 +49,19 @@ class SecondScreenActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        shownOn = displayIdNow()
+    }
+
+    override fun onStop() {
+        if (shownOn == displayIdNow()) shownOn = null
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun displayIdNow(): Int? = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay)?.displayId
+
     private fun roleOfThisDisplay(): ScreenRole {
         @Suppress("DEPRECATION")
         val display = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
@@ -58,8 +71,14 @@ class SecondScreenActivity : ComponentActivity() {
     }
 
     companion object {
+        /** The display this activity is visible on, or null. The presenter leaves that screen alone. */
+        @Volatile
+        var shownOn: Int? = null
+            private set
+
         /** Opens the deck on [displayId]. Returns false when the system refuses that display. */
         fun open(context: Context, displayId: Int): Boolean = try {
+            com.lyrenne.android.screens.deck.DeckPresenter.yieldTo(displayId)
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
             val intent = Intent(context, SecondScreenActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)

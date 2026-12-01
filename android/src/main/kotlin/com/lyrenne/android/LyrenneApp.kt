@@ -7,7 +7,7 @@ import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-class LyrenneApp : Application() {
+class LyrenneApp : Application(), coil3.SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -23,6 +23,12 @@ class LyrenneApp : Application() {
         com.lyrenne.android.lyrics.LyricsOffsets.init(this)
         Timber.i("Lyrenne ${BuildConfig.VERSION_NAME} on ${DeviceProfile.current.value}")
     }
+
+    /** Every image goes through [com.lyrenne.android.art.ArtSizeInterceptor], so covers are fetched at the size they are drawn. */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader =
+        coil3.ImageLoader.Builder(context)
+            .components { add(com.lyrenne.android.art.ArtSizeInterceptor()) }
+            .build()
 
     companion object {
         lateinit var instance: LyrenneApp

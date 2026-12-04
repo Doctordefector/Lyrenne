@@ -236,7 +236,7 @@ fun HomeScreen(
                 val ownPicks = picks.isNotEmpty() && showOwnQuickPicks(sections.map { it.first.title })
                 val shown = if (expanded) sections else sections.take(foldedShelfCount(sections.size, ownPicks))
 
-                LazyColumn(
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     item {

@@ -142,6 +142,9 @@ fun SettingsScreen(
      * it, which is what this does. The guard bounds that walk in case the key is ever removed.
      */
     suspend fun scrollToKey(target: String) {
+        // The walk only goes down, so a section above the one in view was never found and the
+        // walk ran off the bottom (issue #27). Start from the top unless the target is in view.
+        if (listState.layoutInfo.visibleItemsInfo.none { it.key == target }) listState.scrollToItem(0)
         var guard = 0
         while (guard++ < 80) {
             val visible = listState.layoutInfo.visibleItemsInfo
@@ -242,7 +245,9 @@ fun SettingsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxHeight().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                // While filtering most items draw nothing, and a fixed gap between each of them
+                // added up to screens of empty space (issue #32). Matches pad themselves instead.
+                verticalArrangement = if (filter.isBlank()) Arrangement.spacedBy(8.dp) else Arrangement.Top
             ) {
 
                 item(key = "group:Account") {
@@ -250,7 +255,7 @@ fun SettingsScreen(
                 }
 
 
-                item {
+                if (filter.isBlank()) item {
                     if (authState.isLoggedIn && authState.accountInfo != null) {
                         // Logged in - show account card
                         Card(
@@ -371,7 +376,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (filter.isBlank()) item {
                     AccountSwitcher(onAddAccount = onLoginClick)
                 }
 
@@ -385,7 +390,8 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = Icons.Default.HighQuality,
                         title = "Audio Quality",
-                        subtitle = preferences.audioQuality.displayName,
+                        subtitle = preferences.audioQuality.displayName +
+                            " · downloads always take the best stream YouTube offers",
                         onClick = { expanded = true }
                     ) {
                         DropdownMenu(
@@ -1546,17 +1552,14 @@ internal fun SettingsItem(
         !subtitle.contains(filter, ignoreCase = true)
     ) return
     ListItem(
+        modifier = Modifier.padding(vertical = if (filter.isBlank()) 0.dp else 4.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         leadingContent = {
             Icon(icon, contentDescription = null)
         },
-        trailingContent = trailing,
-        modifier = if (onClick != null) {
-            Modifier.clickable(onClick = onClick)
-        } else {
-            Modifier
-        }
+        trailingContent = trailing
     )
     content?.invoke()
 }

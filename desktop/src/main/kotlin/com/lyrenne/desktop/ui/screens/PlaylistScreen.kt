@@ -203,7 +203,7 @@ fun PlaylistScreen(
             playlistPage != null -> {
                 val page = playlistPage!!
 
-                LazyColumn(
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)
                 ) {

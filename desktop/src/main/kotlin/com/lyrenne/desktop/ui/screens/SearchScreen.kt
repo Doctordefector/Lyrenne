@@ -480,7 +480,7 @@ private fun SearchSummaryView(
     open: (YTItem) -> Unit,
     onSeeAll: (SearchFilter) -> Unit
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         summaries.forEachIndexed { index, summary ->
             item(key = "h$index") {
                 Row(

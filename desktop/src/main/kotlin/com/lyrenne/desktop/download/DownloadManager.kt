@@ -570,7 +570,7 @@ object DownloadManager {
                 )
                 val code = withContext(Dispatchers.IO) { streamStatus(baseUrl) }
                 if (code in 200..299) {
-                    Timber.i("Download $videoId via ${client.clientName}: contentLength=$contentLength")
+                    Timber.i("Download $videoId via ${client.clientName}: itag=${format?.itag} ${format?.mimeType} ${format?.bitrate?.div(1000)} kbps, contentLength=$contentLength")
                     return info
                 }
                 Timber.i("Download $videoId: ${client.clientName} stream refused, HTTP ${code ?: "unreachable"}")

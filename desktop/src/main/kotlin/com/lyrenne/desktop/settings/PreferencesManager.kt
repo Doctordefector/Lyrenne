@@ -10,11 +10,17 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
 
+/**
+ * Streaming quality. [bitrate] is the target the player picks the nearest stream to. YouTube
+ * serves no 320 kbps audio: free accounts top out at Opus around 130 to 160 kbps, Premium adds
+ * 256 kbps AAC. The labels used to promise 192/256/320 kbps, and a download (always the best
+ * stream offered) measuring 128 kbps read as a bug (issue #26).
+ */
 enum class AudioQuality(val displayName: String, val bitrate: Int) {
-    LOW("Low (128 kbps)", 128),
-    MEDIUM("Medium (192 kbps)", 192),
-    HIGH("High (256 kbps)", 256),
-    BEST("Best (320 kbps)", 320)
+    LOW("Standard (about 128 kbps)", 128),
+    MEDIUM("High (about 160 kbps)", 192),
+    HIGH("Higher (256 kbps with Premium)", 256),
+    BEST("Best available", 320)
 }
 
 enum class ThemeMode {
@@ -70,6 +76,8 @@ data class AppPreferences(
     val eqBands: List<Float> = List(10) { 0f }, // 10-band gains in dB (-20 to +20)
     // Playback extras
     val playbackSpeed: Float = 1.0f,           // 0.25x - 3.0x
+    /** VLC audio device id, empty for the system default (issue #25). */
+    val audioOutputDevice: String = "",
     val crossfadeSec: Int = 0,                 // 0 = off, 1-12 seconds
     val autoplay: Boolean = true,              // queue similar songs when the queue runs out
     // Privacy
@@ -183,6 +191,7 @@ object PreferencesManager {
                         ?.mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-20f, 20f) }
                         ?.takeIf { it.size == 10 } ?: List(10) { 0f },
                     playbackSpeed = props.getProperty("playbackSpeed")?.toFloatOrNull()?.coerceIn(0.25f, 3f) ?: 1f,
+                    audioOutputDevice = props.getProperty("audioOutputDevice").orEmpty(),
                     crossfadeSec = props.getProperty("crossfadeSec")?.toIntOrNull()?.coerceIn(0, 12) ?: 0,
                     // A new key for the same reason as windowsMediaShortcut. Up to 2.13.0 this was
                     // "autoLoadRadio", off by default and written on every save, so that key holds
@@ -281,6 +290,7 @@ object PreferencesManager {
             props.setProperty("eqPreamp", prefs.eqPreamp.toString())
             props.setProperty("eqBands", prefs.eqBands.joinToString(","))
             props.setProperty("playbackSpeed", prefs.playbackSpeed.toString())
+            props.setProperty("audioOutputDevice", prefs.audioOutputDevice)
             props.setProperty("crossfadeSec", prefs.crossfadeSec.toString())
             props.setProperty(AUTOPLAY_KEY, prefs.autoplay.toString())
             props.setProperty("pauseListenHistory", prefs.pauseListenHistory.toString())
@@ -494,6 +504,11 @@ object PreferencesManager {
 
     fun setPlaybackSpeed(speed: Float) {
         _preferences.value = _preferences.value.copy(playbackSpeed = speed.coerceIn(0.25f, 3f))
+        savePreferences()
+    }
+
+    fun setAudioOutputDevice(id: String) {
+        _preferences.value = _preferences.value.copy(audioOutputDevice = id)
         savePreferences()
     }
 

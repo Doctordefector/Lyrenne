@@ -417,6 +417,7 @@ class DesktopPlayer {
     private fun setupEventListener() {
         audioPlayer?.mediaPlayer()?.events()?.addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
+                applyOutputDevice()
                 _state.value = _state.value.copy(isPlaying = true)
                 startPositionUpdates()
                 onPlayStateChanged(true)
@@ -1040,14 +1041,13 @@ class DesktopPlayer {
             // Save original order and shuffle
             originalQueue.clear()
             originalQueue.addAll(queue)
-            val currentSong = if (currentIndex >= 0 && currentIndex < queue.size) queue[currentIndex] else null
-            queue.shuffle()
-            // Keep current song at current position
-            if (currentSong != null) {
-                queue.remove(currentSong)
-                queue.add(0, currentSong)
-                currentIndex = 0
-            }
+            // Only what is still to play is shuffled. Songs already played stay behind the
+            // current one, or shuffle mixed them back into Up Next (issue #33).
+            val start = if (currentIndex in queue.indices) currentIndex + 1 else 0
+            val upcoming = queue.subList(start, queue.size)
+            val shuffled = upcoming.shuffled()
+            upcoming.clear()
+            queue.addAll(shuffled)
         } else if (originalQueue.isNotEmpty()) {
             // Restore original order
             val currentSong = if (currentIndex >= 0 && currentIndex < queue.size) queue[currentIndex] else null
@@ -1368,6 +1368,35 @@ class DesktopPlayer {
         val clamped = speed.coerceIn(0.25f, 3f)
         PreferencesManager.setPlaybackSpeed(clamped)
         audioPlayer?.mediaPlayer()?.controls()?.setRate(clamped)
+    }
+
+    // ============ Audio output ============
+
+    /** An audio device VLC can play to: [id] is VLC's, [name] what to show. */
+    data class OutputDevice(val id: String, val name: String)
+
+    /** The devices VLC sees right now, without the "default" pseudo device (shown separately). */
+    fun outputDevices(): List<OutputDevice> =
+        runCatching {
+            audioPlayer?.mediaPlayer()?.audio()?.outputDevices().orEmpty()
+                .filter { it.deviceId.isNotEmpty() }
+                .map { OutputDevice(it.deviceId, it.longName ?: it.deviceId) }
+        }.getOrDefault(emptyList())
+
+    /** Plays to [id] from now on, and on later launches; empty means the system default (issue #25). */
+    fun setOutputDevice(id: String) {
+        PreferencesManager.setAudioOutputDevice(id)
+        applyOutputDevice()
+    }
+
+    /** Re-asserts the chosen device; VLC can fall back to the default when a new stream opens. */
+    private fun applyOutputDevice() {
+        val wanted = PreferencesManager.preferences.value.audioOutputDevice
+        runCatching {
+            val audio = audioPlayer?.mediaPlayer()?.audio() ?: return
+            // "" asks VLC for the default device again, which is how a choice is undone
+            if (audio.outputDevice().orEmpty() != wanted) audio.setOutputDevice(null, wanted)
+        }.onFailure { Timber.w("Could not switch audio output: ${it.message}") }
     }
 
     // ============ Sleep Timer ============

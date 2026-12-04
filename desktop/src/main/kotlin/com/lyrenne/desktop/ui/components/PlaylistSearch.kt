@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lyrenne.desktop.media.suppressMediaKeys
 
@@ -41,12 +42,13 @@ fun CollapsibleSearchField(query: String, onQueryChange: (String) -> Unit, place
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.width(220.dp).focusRequester(focus).suppressMediaKeys()
+            modifier = Modifier.width(260.dp).focusRequester(focus).suppressMediaKeys()
                 .onFocusChanged {
                     if (it.isFocused) hadFocus = true
                     else if (hadFocus && query.isEmpty()) { open = false; hadFocus = false }
                 },
-            placeholder = { Text(placeholder) },
+            // One line: wrapped, the pill grew to two rows tall (issue #28)
+            placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {

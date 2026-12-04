@@ -58,11 +58,13 @@ fun QueueScreen(
     var dragOffsetY by remember { mutableStateOf(0f) }
     var targetIndex by remember { mutableStateOf<Int?>(null) }
 
-    // Build the list of items that are NOT the current song (for "Up Next")
+    // Up Next is only what is still to play; songs already played sit under their own header
+    // below it (issue #33). They stay in the queue so Previous still reaches them.
     val upNextItems = remember(state.queue, state.currentIndex) {
-        state.queue.mapIndexedNotNull { index, song ->
-            if (index != state.currentIndex) index to song else null
-        }
+        state.queue.withIndex().drop(state.currentIndex + 1).map { it.index to it.value }
+    }
+    val playedItems = remember(state.queue, state.currentIndex) {
+        state.queue.withIndex().take(state.currentIndex.coerceAtLeast(0)).map { it.index to it.value }
     }
 
     // Where autoplay's songs start. Songs the user adds go in above them, so the header says so.
@@ -286,6 +288,37 @@ fun QueueScreen(
                     }
                 }
 
+                if (playedItems.isNotEmpty()) {
+                    item(key = "played-header") {
+                        Text(
+                            "Played",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp)
+                        )
+                    }
+                    itemsIndexed(
+                        items = playedItems,
+                        key = { _, pair -> "played_${pair.second.id}_${pair.first}" }
+                    ) { _, (queueIndex, song) ->
+                        QueueItem(
+                            song = song,
+                            player = player,
+                            isDragged = false,
+                            isDropTarget = false,
+                            dragOffsetY = 0f,
+                            onPlay = { scope.launch { player.playAtIndex(queueIndex) } },
+                            onRemove = {
+                                withUndo("Removed ${song.title}") { player.removeFromQueue(queueIndex) }
+                            },
+                            draggable = false,
+                            onDragStart = {},
+                            onDrag = {},
+                            onDragEnd = {}
+                        )
+                    }
+                }
+
                 if (upNextItems.isEmpty() && state.queue.size <= 1) {
                     item {
                         Box(
@@ -421,6 +454,7 @@ private fun QueueItem(
     dragOffsetY: Float,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    draggable: Boolean = true,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit
@@ -435,7 +469,7 @@ private fun QueueItem(
         player = player,
         onClick = onPlay,
         subtitle = if (song.suggested) "Suggested · ${song.artist}" else song.artist,
-        leading = {
+        leading = if (!draggable) null else ({
             // A dedicated handle: drag starts at once, no long press.
             Icon(
                 Icons.Default.DragHandle,
@@ -456,7 +490,7 @@ private fun QueueItem(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.width(8.dp))
-        },
+        }),
         modifier = Modifier
             .then(
                 if (isDragged) {

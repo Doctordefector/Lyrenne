@@ -96,7 +96,7 @@ fun BrowseScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         items(result?.items.orEmpty()) { section ->
                             if (section.items.isNotEmpty()) {
                                 Column {

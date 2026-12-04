@@ -115,7 +115,7 @@ fun ExploreScreen(
                 }
             }
             else -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     item { ScreenTitle("Explore") }
 
                     // Charts shortcut

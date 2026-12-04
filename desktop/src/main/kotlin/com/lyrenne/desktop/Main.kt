@@ -190,6 +190,7 @@ private fun runApp() {
     DatabaseHelper.initialize()
     PreferencesManager.initialize()
     configureImageLoader()
+    NativeMemoryGuard.start()
     applyNetworkPreferences()
     // Seeds the OS light/dark read here, before any window, instead of inside composition.
     com.lyrenne.desktop.ui.theme.SystemTheme.isDark.value
@@ -498,6 +499,23 @@ private fun runApp() {
                 } catch (e: Exception) {
                     Timber.w("Could not set minimum window size: ${e.message}")
                 }
+            }
+
+            // The native title bar follows the app's theme (issue #24)
+            val systemDark by com.lyrenne.desktop.ui.theme.SystemTheme.isDark.collectAsState()
+            val darkFrame = when (prefs.themeMode) {
+                com.lyrenne.desktop.settings.ThemeMode.DARK -> true
+                com.lyrenne.desktop.settings.ThemeMode.LIGHT -> false
+                com.lyrenne.desktop.settings.ThemeMode.SYSTEM -> systemDark
+            }
+            LaunchedEffect(darkFrame) {
+                while (!window.isDisplayable) kotlinx.coroutines.delay(50)
+                com.lyrenne.desktop.integration.WindowsTitleBar.setDark(window, darkFrame)
+            }
+            // Previous / Play / Next under the taskbar thumbnail (issue #30)
+            LaunchedEffect(Unit) {
+                while (!window.isDisplayable) kotlinx.coroutines.delay(50)
+                com.lyrenne.desktop.integration.WindowsThumbBar.install(window, player)
             }
 
             LyrenneTheme(themeMode = prefs.themeMode) {

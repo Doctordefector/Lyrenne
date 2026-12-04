@@ -129,7 +129,7 @@ fun LocalPlaylistScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(onBack, name, collapsed, onPlay = if (songs.isNotEmpty()) playAll else null)
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
+        com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
                     thumbnail = playlist?.thumbnailUrl ?: ordered.firstOrNull()?.thumbnailUrl,
@@ -292,7 +292,7 @@ fun AutoPlaylistScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(onBack, type.title, collapsed, onPlay = if (songInfos.isNotEmpty()) playAll else null)
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
+        com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
                     thumbnail = songInfos.firstOrNull()?.thumbnailUrl,

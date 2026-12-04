@@ -147,6 +147,8 @@ compose.desktop {
             "-XX:MinHeapFreeRatio=10",
             "-XX:MaxHeapFreeRatio=30",
             "-XX:G1PeriodicGCInterval=30000",
+            // NativeMemoryGuard's System.gc() runs as a concurrent cycle, not a UI-pausing full GC
+            "-XX:+ExplicitGCInvokesConcurrent",
             "-XX:ParallelGCThreads=2",
             "-XX:ConcGCThreads=1",
             "-XX:CICompilerCount=3",

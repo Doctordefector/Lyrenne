@@ -102,7 +102,7 @@ fun ArtistScreen(
             artistPage != null -> {
                 val page = artistPage!!
 
-                LazyColumn(
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)
                 ) {

@@ -98,7 +98,7 @@ fun PodcastScreen(
             podcastPage != null -> {
                 val page = podcastPage!!
 
-                LazyColumn(
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)
                 ) {

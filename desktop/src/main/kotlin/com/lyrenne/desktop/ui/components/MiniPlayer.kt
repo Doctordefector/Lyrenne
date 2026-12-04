@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -42,6 +44,7 @@ import com.lyrenne.desktop.sync.YouTubeWrites
 import com.lyrenne.desktop.ui.theme.LocalLyrenneExtras
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun MiniPlayer(
@@ -51,7 +54,8 @@ fun MiniPlayer(
     onLyricsClick: () -> Unit = {},
     lyricsActive: Boolean = false,
     queueActive: Boolean = false,
-    artTint: State<Color> = remember { mutableStateOf(Color.Transparent) }
+    artTint: State<Color> = remember { mutableStateOf(Color.Transparent) },
+    onArtistClick: (String) -> Unit = {}
 ) {
     // Position is left out: it ticks five times a second, and only the seek bar and the time
     // readout draw it. They collect it themselves, so the rest of the bar stays still.
@@ -59,6 +63,7 @@ fun MiniPlayer(
     val scope = rememberCoroutineScope()
     var showSleepMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var outputDevices by remember { mutableStateOf<List<DesktopPlayer.OutputDevice>?>(null) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     val sleepTimer by player.sleepTimer.collectAsState()
@@ -127,13 +132,7 @@ fun MiniPlayer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = song.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        ArtistLink(song, onArtistClick)
                     }
                     SongMenu(songMenu, song, player)
                 }
@@ -235,7 +234,7 @@ fun MiniPlayer(
 
                 // Speed and the sleep timer are rare, so they live in the overflow at every width.
                 Box {
-                    Tip(if (stageInDock) "Speed and sleep timer" else "Stage, speed and sleep timer") {
+                    Tip(if (stageInDock) "Speed, sleep timer, audio output" else "Stage, speed, sleep timer, audio output") {
                         IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(40.dp)) {
                             // Tinted while a speed or sleep timer is set, so that state stays visible.
                             Icon(
@@ -264,6 +263,22 @@ fun MiniPlayer(
                             leadingIcon = { Icon(Icons.Outlined.Timer, null) },
                             trailingIcon = { if (sleepTimer != null) Icon(Icons.Default.Check, null) }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Audio output") },
+                            onClick = { showMoreMenu = false; outputDevices = player.outputDevices() },
+                            leadingIcon = { Icon(Icons.Default.Speaker, null) }
+                        )
+                    }
+                    // Output devices, listed when opened so a headset plugged in since shows up
+                    DropdownMenu(expanded = outputDevices != null, onDismissRequest = { outputDevices = null }) {
+                        val chosen = prefs.audioOutputDevice
+                        (listOf(DesktopPlayer.OutputDevice("", "System default")) + outputDevices.orEmpty()).forEach { device ->
+                            DropdownMenuItem(
+                                text = { Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { player.setOutputDevice(device.id); outputDevices = null },
+                                leadingIcon = { if (device.id == chosen) Icon(Icons.Default.Check, null) }
+                            )
+                        }
                     }
                     PlaybackSpeedMenu(
                         expanded = showSpeedMenu,
@@ -550,3 +565,58 @@ private fun SeekRow(player: DesktopPlayer, duration: Long) {
         )
     }
 }
+
+/**
+ * The playing song's artist, which opens the artist page (issue #31). Queue entries only carry
+ * the artist's name, so the id comes from the library, or else from YouTube's queue endpoint.
+ * A song with several artists offers a choice.
+ */
+@Composable
+private fun ArtistLink(song: com.lyrenne.desktop.playback.SongInfo, onArtistClick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var choices by remember(song.id) { mutableStateOf(emptyList<Pair<String, String>>()) }
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box {
+        Text(
+            text = song.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textDecoration = if (hovered) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                .clickable(interactionSource = hover, indication = null) {
+                    scope.launch {
+                        val artists = artistsOf(song.id)
+                        if (artists.size == 1) onArtistClick(artists[0].first) else choices = artists
+                    }
+                }
+        )
+        DropdownMenu(expanded = choices.isNotEmpty(), onDismissRequest = { choices = emptyList() }) {
+            choices.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { choices = emptyList(); onArtistClick(id) }
+                )
+            }
+        }
+    }
+}
+
+/** (browseId, name) of a song's artists, library first. Empty when neither source knows. */
+private suspend fun artistsOf(songId: String): List<Pair<String, String>> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val known = runCatching {
+            DatabaseHelper.getArtistsForSong(songId).first()
+                .filter { it.id.startsWith("UC") }
+                .map { it.id to it.name }
+        }.getOrNull().orEmpty()
+        known.ifEmpty {
+            com.metrolist.innertube.YouTube.queue(listOf(songId)).getOrNull()
+                ?.firstOrNull()?.artists
+                ?.mapNotNull { a -> a.id?.let { it to a.name } }
+                .orEmpty()
+        }
+    }

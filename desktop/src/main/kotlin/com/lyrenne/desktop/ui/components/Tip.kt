@@ -14,13 +14,17 @@ import androidx.compose.ui.unit.dp
 internal fun Tip(text: String, content: @Composable () -> Unit) {
     androidx.compose.foundation.TooltipArea(
         tooltip = {
+            // The theme's own surface, not Material's inverse one: inverse put a white tooltip
+            // on the dark theme (issue #24 follow-up).
             Surface(
-                color = MaterialTheme.colorScheme.inverseSurface,
-                shape = MaterialTheme.shapes.extraSmall
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = MaterialTheme.shapes.extraSmall,
+                shadowElevation = 4.dp,
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
                     text,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

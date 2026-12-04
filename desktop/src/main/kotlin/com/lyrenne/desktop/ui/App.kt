@@ -572,7 +572,8 @@ fun App(player: DesktopPlayer) {
                         onLyricsClick = { showLyricsPanel = !showLyricsPanel; if (showLyricsPanel) showQueueScreen = false },
                         lyricsActive = showLyricsPanel && !showQueueScreen,
                         queueActive = showQueueScreen,
-                        artTint = artTint
+                        artTint = artTint,
+                        onArtistClick = ::navigateToArtist
                     )
                 }
 

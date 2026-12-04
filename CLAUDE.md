@@ -378,6 +378,12 @@ interpolate something; assign a new variable at the top of the script instead.
   What remains is ~200 MB of native memory outside the JVM (Skia render surfaces, AWT).
   Measure with `JAVA_TOOL_OPTIONS=-XX:NativeMemoryTracking=summary` and
   `jcmd <child Lyrenne.exe pid> VM.native_memory summary` (the launcher spawns a child JVM).
+- **`NativeMemoryGuard` nudges GC when private bytes grow 256 MB past the last collection**
+  (issue #29: 3 GB after scrolling big playlists). Decoded covers are Skia bitmaps in native memory
+  owned by tiny Java objects, freed only when GC finds those, and a 512 MB heap holding 50 MB never
+  needs one. Measured with UiSnapshot's `mem`/`gc` steps over the 857-song Liked list: 309 to 1019 MB
+  in two passes with the heap at 54 MB; with the guard it stays between 350 and 610 MB.
+  `-XX:+ExplicitGCInvokesConcurrent` keeps its `System.gc()` off the UI thread's pause budget.
 - **Lazy list keys are deliberately partial.** The Library lists (songs, albums, artists, playlists,
   downloads) are keyed on database primary keys. The queue, local playlists, search suggestions and
   home rows are **not**, and must not be: Compose throws on duplicate keys, and those lists can
@@ -680,7 +686,12 @@ Two rules that keep them legible, both learned the hard way:
    That includes the surface container ramp, the inverse roles and the error roles.
 
 Every text pairing in both schemes measures at or above 4.5:1. When changing a colour, re-check
-rather than eyeballing it. Note also that in a **dark** scheme `primaryContainer` is a *dark* tone
+rather than eyeballing it.
+
+- **The native title bar follows the theme** (`integration/WindowsTitleBar.kt`,
+  `DWMWA_USE_IMMERSIVE_DARK_MODE`, issue #24). Windows paints it light unless asked.
+- **Tooltips (`Tip`) use `surfaceContainerHighest`/`onSurface`**, not Material's inverse roles,
+  which put a white tooltip on the dark theme. Note also that in a **dark** scheme `primaryContainer` is a *dark* tone
 carrying light text: setting it to the mid-tone brand colour made cards render as flat brown slabs.
 
 ## UI kit: one component per role
@@ -696,7 +707,7 @@ tile or header; five hand-written copies of the song menu had drifted apart befo
 | `DetailHeader` / `DetailTopBar` | Album/playlist/artist/podcast header (big round Play, icon actions, ⋮) and the top bar that shows the name once the header scrolls away |
 | `ScreenTitle`, `ToolHeader`, `PrimaryAction`, `SecondaryAction`, `PillTab`, `SkeletonShelf/Rows` | Titles, buttons, tabs and loading placeholders (`Kit.kt`) |
 | `CollapsibleSearchField`, `PlaylistSortMenu` | Search that opens from an icon, and one sort dropdown |
-| `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab uses them |
+| `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab, detail screen (album, artist, playlist, podcast), Home, Explore, Search and Stats uses them (#28) |
 | `Tip` | Tooltip; every icon-only button is wrapped in one |
 | `selectedChipColors()` (Theme.kt) | Selected = the primaryContainer family everywhere, never Material's default secondaryContainer |
 
@@ -1052,6 +1063,16 @@ Verify with `Get-StartApps | ? { $_.AppID -like "*lyrenne*" }`. A row reading
 `Lyrenne / com.lyrenne.desktop.Lyrenne` is the exact lookup the flyout performs, and is a far better
 check than squinting at the flyout.
 
+### Taskbar thumbnail buttons (`integration/WindowsThumbBar.kt`, issue #30)
+
+Previous / Play-Pause / Next under the taskbar preview via `ITaskbarList3::ThumbBarAddButtons`
+(slots 15/16, hand-rolled vtable like the shortcut). Clicks arrive as `WM_COMMAND` with
+`THBN_CLICKED` in the high word, so the main window's WNDPROC is subclassed with a JNA callback and
+everything else is passed to AWT's through `CallWindowProcW`; the callback is held in a field so GC
+never frees it. COM lives on its own STA thread. Buttons are re-added on `TaskbarButtonCreated`
+(Explorer restart). Icons are drawn with Java2D at `SM_CXSMICON` and turned into HICONs. To test
+without a mouse: `PostMessage(hwnd, 0x111, 0x18000002, 0)` is a click on Next.
+
 **Two traps, both of which fail silently and cost an evening each:**
 
 1. `InitPropVariantFromString` **is not an export.** It is an inline function in the Windows SDK
@@ -1236,6 +1257,10 @@ one song where the list should carry on, which is the follow-up report on #11.
   old default rather than a choice. Do not read the old key back.
 
 `AutoplayTest` pins the queue rules offline with a stubbed radio (`DesktopPlayer.radioFor`).
+**Shuffle only mixes what is still to play** (issue #33): songs before the current one stay put
+and the index does not move, so played songs never come back into Up Next. The queue panel lists
+Up Next (after the current song) and Played (before it) separately; played songs stay in the queue
+so Previous reaches them. `QueueOrderTest` pins the shuffle.
 `AutoplaySmokeTest` runs the real player against YouTube without VLC, which it tolerates.
 
 ## Smart Shuffle

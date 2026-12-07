@@ -191,6 +191,25 @@ object Catalog {
         ).items.mapNotNull(::toItem)
     }
 
+    // The last answer per screen, so a tab switch or Back shows it in the first frame (and the
+    // list's saved scroll position has rows to land on) instead of a skeleton and a refetch.
+    // ponytail: LRU of 40 screens in memory; a disk cache is the next step if cold starts drag
+    private val memo = object : LinkedHashMap<String, Pair<Long, Any>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Any>>) = size > 40
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized
+    fun <T> cached(key: String, maxAgeMs: Long = Long.MAX_VALUE): T? =
+        memo[key]?.takeIf { System.currentTimeMillis() - it.first < maxAgeMs }?.second as T?
+
+    @Synchronized
+    fun keep(key: String, value: Any) { memo[key] = System.currentTimeMillis() to value }
+
+    /** Another account (or none) sees other music: called on sign-in and sign-out. */
+    @Synchronized
+    fun forget() = memo.clear()
+
     /** About 20,000 songs: far past any real playlist, short of looping forever. */
     private const val MAX_PLAYLIST_PAGES = 200
 

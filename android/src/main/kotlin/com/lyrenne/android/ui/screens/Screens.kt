@@ -80,6 +80,9 @@ import java.time.LocalTime
 /** Space under every list so the last row clears the mini player and bottom bar. */
 val BottomClearance = 160.dp
 
+/** A feed older than this is fetched again when Home comes back into view. */
+private const val HOME_MAX_AGE_MS = 30 * 60_000L
+
 @Composable
 private fun playingId(): String? = PlayerHub.state.collectAsState().value.track?.id
 
@@ -99,13 +102,16 @@ fun greeting(hour: Int = LocalTime.now().hour) = when (hour) {
 
 @Composable
 fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpen: (Item.Collection) -> Unit) {
-    var home by remember { mutableStateOf<Catalog.Home?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
+    val homeKey = "home:$signedIn:$chip"
+    var home by remember { mutableStateOf(Catalog.cached<Catalog.Home>(homeKey, HOME_MAX_AGE_MS)) }
+    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(chip, signedIn) {
         error = null
+        // Coming back to Home shows the feed it left, not a skeleton and a reshuffled refetch
+        Catalog.cached<Catalog.Home>(homeKey, HOME_MAX_AGE_MS)?.let { home = it; return@LaunchedEffect }
         val params = home?.chips?.firstOrNull { it.title == chip }?.endpoint?.params
-        Catalog.home(params).onSuccess { home = it }.onFailure { error = it.message }
+        Catalog.home(params).onSuccess { home = it; Catalog.keep(homeKey, it) }.onFailure { error = it.message }
     }
     val playing = playingId()
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -115,7 +121,7 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpe
     LaunchedEffect(nearEnd, home?.continuation) {
         val h = home ?: return@LaunchedEffect
         if (nearEnd && h.continuation != null && pages < 6) {
-            Catalog.homeMore(h).onSuccess { home = it; pages++ }
+            Catalog.homeMore(h).onSuccess { home = it; pages++; Catalog.keep(homeKey, it) }
         }
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = BottomClearance)) {
@@ -267,12 +273,12 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
     LaunchedEffect(query) { if (field.text != query) field = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length)) }
     var filter by rememberSaveable { mutableStateOf(Filter.Songs) }
-    var results by remember { mutableStateOf<List<Item>?>(null) }
+    // The query the results belong to; while the field differs, suggestions show instead
+    var searched by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf(Catalog.cached<List<Item>>("search:$filter:$searched")) }
     var status by remember { mutableStateOf<String?>(null) }
     val historyText by com.lyrenne.android.settings.Prefs.searchHistory.flow.collectAsState()
     val recent = com.lyrenne.android.library.SearchHistory.decode(historyText)
-    // The query the results belong to; while the field differs, suggestions show instead
-    var searched by rememberSaveable { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -289,6 +295,8 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
         keyboard?.hide()
         com.lyrenne.android.library.SearchHistory.record(q)
         status = null
+        val key = "search:$filter:$q"
+        Catalog.cached<List<Item>>(key)?.let { results = it; if (it.isEmpty()) status = "Nothing found"; return }
         results = null
         scope.launch {
             val f = when (filter) {
@@ -297,7 +305,7 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
                 Filter.Artists -> YouTube.SearchFilter.FILTER_ARTIST
                 Filter.Playlists -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
             }
-            Catalog.search(q, f).onSuccess { results = it; if (it.isEmpty()) status = "Nothing found" }
+            Catalog.search(q, f).onSuccess { results = it; Catalog.keep(key, it); if (it.isEmpty()) status = "Nothing found" }
                 .onFailure { status = "Search failed. ${it.message.orEmpty()}" }
         }
     }
@@ -447,9 +455,11 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
 
 @Composable
 private fun LibraryPlaylists(onOpen: (Item.Collection) -> Unit) {
-    var list by remember { mutableStateOf<List<Item>?>(null) }
+    var list by remember { mutableStateOf(Catalog.cached<List<Item>>("library:playlists")) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { Catalog.libraryPlaylists().onSuccess { list = it }.onFailure { error = it.message } }
+    LaunchedEffect(Unit) {
+        Catalog.libraryPlaylists().onSuccess { list = it; Catalog.keep("library:playlists", it) }.onFailure { if (list == null) error = it.message }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
         error?.let { item { Message("Playlists did not load. $it") } }
         items(list.orEmpty().filterIsInstance<Item.Collection>()) { c -> CollectionRow(c) { onOpen(c) } }
@@ -463,15 +473,20 @@ fun CollectionScreen(item: Item.Collection, onOpen: (Item.Collection) -> Unit = 
 
 @Composable
 private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item.Collection) -> Unit = {}) {
-    var page by remember(item.id) { mutableStateOf<CollectionPage?>(null) }
+    val key = "collection:${item.kind}:${item.id}"
+    var page by remember(item.id) { mutableStateOf(Catalog.cached<CollectionPage>(key)) }
     var error by remember(item.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(item.id) {
         val started = System.currentTimeMillis()
-        Catalog.collection(item) { page = it }.onSuccess { p ->
+        // A page seen before shows at once and is refreshed quietly: only the finished fetch
+        // replaces it, so a long playlist never shrinks back to its first hundred mid-scroll
+        val seen = page != null
+        Catalog.collection(item) { if (!seen) page = it }.onSuccess { p ->
             page = p
+            Catalog.keep(key, p)
             // Liked Music is where the phone learns which songs are liked
             if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.syncFrom(p.songs.map { it.id }, started, p.complete)
-        }.onFailure { error = it.message }
+        }.onFailure { if (page == null) error = it.message }
     }
     val playing = playingId()
     val p = page
@@ -573,9 +588,12 @@ private fun CompactActions(p: CollectionPage) {
 /** Saved albums or followed artists as a grid of covers. */
 @Composable
 private fun LibraryGrid(browseId: String, onOpen: (Item.Collection) -> Unit) {
-    var list by remember(browseId) { mutableStateOf<List<Item.Collection>?>(null) }
+    var list by remember(browseId) { mutableStateOf(Catalog.cached<List<Item.Collection>>("library:$browseId")) }
     var error by remember(browseId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(browseId) { Catalog.library(browseId).onSuccess { list = it.filterIsInstance<Item.Collection>() }.onFailure { error = it.message } }
+    LaunchedEffect(browseId) {
+        Catalog.library(browseId).onSuccess { all -> all.filterIsInstance<Item.Collection>().let { list = it; Catalog.keep("library:$browseId", it) } }
+            .onFailure { if (list == null) error = it.message }
+    }
     val l = list
     when {
         error != null -> Message("This did not load. $error")

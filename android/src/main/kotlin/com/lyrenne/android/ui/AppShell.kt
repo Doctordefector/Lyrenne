@@ -147,10 +147,19 @@ fun AppShell(
         }
     }
 
+    // Each screen keeps its saved state (scroll position, chosen pills) while it is off screen,
+    // so Back and tab switches land where the user left instead of at the top
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val pages: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
-            AnimatedContent(Triple(page, stack.lastOrNull(), tab), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "page") { (p, top, t) ->
-                when {
+            AnimatedContent(Triple(page, stack.lastOrNull()?.let { stack.size to it }, tab), transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) }, label = "page") { (p, depthTop, t) ->
+                val top = depthTop?.second
+                val key = when {
+                    p != null -> "page:$p"
+                    depthTop != null -> "stack:${depthTop.first}:${depthTop.second.id}"
+                    else -> "tab:$t"
+                }
+                saved.SaveableStateProvider(key) { when {
                     p == Page.Settings -> SettingsScreen(
                         signedIn = signedIn,
                         onBack = { page = null },
@@ -164,7 +173,7 @@ fun AppShell(
                     t == Tab.Home -> HomeScreen(signedIn, onSignIn, onMix = { mixOpen = true }) { stack += it }
                     t == Tab.Search -> SearchScreen { stack += it }
                     else -> LibraryScreen(signedIn, onSignIn) { stack += it }
-                }
+                } }
             }
         }
     }

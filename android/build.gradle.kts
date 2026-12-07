@@ -81,7 +81,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: unminified Compose is visibly slower (scrolling, opening screens). See proguard-rules.pro
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (releaseSigning != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }

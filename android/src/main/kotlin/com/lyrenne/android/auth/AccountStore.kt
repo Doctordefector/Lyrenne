@@ -15,6 +15,7 @@ object AccountStore {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_COOKIE, null)
 
     fun save(context: Context, cookie: String?) {
+        com.lyrenne.android.ui.Catalog.forget()
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit {
             if (cookie == null) remove(KEY_COOKIE) else putString(KEY_COOKIE, cookie)
         }

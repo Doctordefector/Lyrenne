@@ -22,8 +22,7 @@ object SingleInstance {
     @Volatile var onActivate: (() -> Unit)? = null
 
     /** False when another copy answered and was asked to show itself; the caller should exit. */
-    fun claim(): Boolean {
-        val socket = File(AppPaths.dataDir, "instance.sock")
+    fun claim(socket: File = File(AppPaths.dataDir, "instance.sock")): Boolean {
         val address = UnixDomainSocketAddress.of(socket.toPath())
         runCatching {
             SocketChannel.open(address).use { it.write(ByteBuffer.wrap(byteArrayOf(1))) }

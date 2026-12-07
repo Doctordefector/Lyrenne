@@ -162,7 +162,9 @@ fun SwipeActions(
         Box(
             Modifier.fillMaxWidth()
                 .offset { androidx.compose.ui.unit.IntOffset(offset.value.roundToInt(), 0) }
-                .background(MaterialTheme.colorScheme.background)
+                // Opaque only while moving, so the reveal hides behind it; at rest the row stays
+                // see-through over whatever the screen draws (art washes, cards)
+                .then(if (offset.value != 0f) Modifier.background(MaterialTheme.colorScheme.background) else Modifier)
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { d ->

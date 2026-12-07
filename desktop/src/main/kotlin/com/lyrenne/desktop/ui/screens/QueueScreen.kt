@@ -179,8 +179,11 @@ fun QueueScreen(
                         Spacer(Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            // Where the playing song sits in the queue (issue #34)
                             Text(
-                                "Now Playing",
+                                if (state.currentIndex in state.queue.indices)
+                                    "Now Playing · ${state.currentIndex + 1} of ${state.queue.size}"
+                                else "Now Playing",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

@@ -72,13 +72,14 @@ import com.lyrenne.android.ui.components.formatTime
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import com.lyrenne.android.ui.theme.TintSurface
 import com.lyrenne.android.ui.theme.animatedTint
+import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.theme.rememberArtHues
 import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.launch
 import java.time.LocalTime
 
 /** Space under every list so the last row clears the mini player and bottom bar. */
-val BottomClearance = 160.dp
+val BottomClearance = 220.dp
 
 /** A feed older than this is fetched again when Home comes back into view. */
 private const val HOME_MAX_AGE_MS = 30 * 60_000L
@@ -440,6 +441,7 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
             if (hasDownloads) DownloadsTab()
             return@Column
         }
+        LibraryStatus(onDownloads = { tab = LibTab.Downloads }, onLiked = { tab = LibTab.Liked })
         LazyRow(contentPadding = PaddingValues(horizontal = LyrenneTokens.gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LibTab.entries) { t -> Pill(t.label, tab == t) { tab = t } }
         }
@@ -449,6 +451,45 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
             LibTab.Albums -> LibraryGrid("FEmusic_liked_albums", onOpen)
             LibTab.Artists -> LibraryGrid("FEmusic_library_corpus_track_artists", onOpen)
             LibTab.Downloads -> DownloadsTab()
+        }
+    }
+}
+
+private fun syncedText(at: Long): String {
+    if (at <= 0) return ""
+    val now = System.currentTimeMillis()
+    if (now - at < 60_000) return " · synced just now"
+    return " · synced " + android.text.format.DateUtils.getRelativeTimeSpanString(at, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString().lowercase()
+}
+
+/**
+ * The library's state in one line under its title: how many liked and when they last synced, what
+ * is on the phone, what is still downloading. Each part opens its tab. Answers "is it done?"
+ * without opening anything.
+ */
+@Composable
+private fun LibraryStatus(onDownloads: () -> Unit, onLiked: () -> Unit) {
+    val liked = com.lyrenne.android.library.Likes.liked.collectAsState().value.size
+    val syncedAt = Prefs.likesSyncedAt.flow.collectAsState().value.toLongOrNull() ?: 0L
+    val done = com.lyrenne.android.download.Downloads.done.collectAsState().value.size
+    val active = com.lyrenne.android.download.Downloads.active.collectAsState().value.values
+    val running = active.count { it.status !is com.lyrenne.android.download.DownloadStatus.Failed }
+    val failed = active.size - running
+    val parts = buildList<Pair<String, () -> Unit>> {
+        if (liked > 0) add("$liked liked${syncedText(syncedAt)}" to onLiked)
+        if (running > 0) add("$running downloading" to onDownloads)
+        if (failed > 0) add("$failed failed" to onDownloads)
+        if (done > 0) add("$done on this phone" to onDownloads)
+    }
+    if (parts.isEmpty()) return
+    LazyRow(contentPadding = PaddingValues(horizontal = LyrenneTokens.gutter), horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+        items(parts.size) { i ->
+            val (text, open) = parts[i]
+            Text(
+                text, style = MaterialTheme.typography.labelMedium,
+                color = if (text.endsWith("downloading")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = open).padding(horizontal = 6.dp, vertical = 4.dp),
+            )
         }
     }
 }

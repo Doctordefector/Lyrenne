@@ -86,59 +86,12 @@ import com.lyrenne.android.ui.theme.rememberArtHues
 private val Lit = Color(0xFFECE8E2)
 
 /**
- * The floating dock above the bottom bar: art-tinted, art, title over artist, Play and Next, a
- * gold progress hairline along its bottom edge. Tap or swipe up opens the player; a sideways
- * swipe skips.
- */
-@Composable
-fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val now by PlayerHub.state.collectAsState()
-    val track = now.track ?: return
-    val hues = rememberArtHues(track.artUrl)
-    val bg = animatedTint(hues, TintSurface.Dock)
-    val gold = MaterialTheme.colorScheme.primary
-    val progress = if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f
-    Row(
-        modifier.fillMaxWidth().height(LyrenneTokens.dockHeight)
-            .shadow(12.dp, RoundedCornerShape(LyrenneTokens.radiusDock))
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock))
-            .background(bg)
-            .drawBehind {
-                drawLine(gold, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width * progress, size.height - 1.dp.toPx()), 2.dp.toPx())
-            }
-            .clickable(onClick = onOpen)
-            .pointerInput(Unit) {
-                var dx = 0f
-                detectHorizontalDragGestures(onDragEnd = {
-                    if (dx < -120) PlayerHub.next() else if (dx > 120) PlayerHub.previous()
-                    dx = 0f
-                }) { _, d -> dx += d }
-            }
-            .padding(start = 10.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Art(track.artUrl, Modifier.size(44.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.titleMedium, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = { PlayerHub.togglePlay() }) {
-            Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.isPlaying) "Pause" else "Play", tint = Lit, modifier = Modifier.size(28.dp))
-        }
-        IconButton(onClick = { PlayerHub.next() }) {
-            Icon(Icons.Rounded.SkipNext, "Next", tint = Lit, modifier = Modifier.size(28.dp))
-        }
-    }
-}
-
-/**
  * The player. Phone: one column over the moving art backdrop (cover, title, seek, transport, the
  * live lyrics card), lyrics expanding to full screen. [pane] = true is the permanent right pane of
  * the wide layout, without the close chevron.
  */
 @Composable
-fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: Boolean = false) {
+fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: Boolean = false, startTab: PlayerTab? = null) {
     val now by PlayerHub.state.collectAsState()
     val hues = rememberArtHues(now.track?.artUrl)
     var fullLyrics by rememberSaveable { mutableStateOf(false) }
@@ -172,7 +125,7 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
             } else {
                 AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
                     if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
-                    else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true }, onMenu = openMenu, onQueue = { queueOpen = true })
+                    else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true }, onMenu = openMenu, onQueue = { queueOpen = true }, startTab = startTab)
                 }
             }
         }
@@ -180,7 +133,7 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
 }
 
 @Composable
-private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, onExpandLyrics: () -> Unit, onMenu: () -> Unit, onQueue: () -> Unit) {
+private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, onExpandLyrics: () -> Unit, onMenu: () -> Unit, onQueue: () -> Unit, startTab: PlayerTab?) {
     val hues = rememberArtHues(now.track?.artUrl)
     val cardColor = animatedTint(hues, TintSurface.LyricsCard)
     val still = reducedMotion()
@@ -239,46 +192,79 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
         Spacer(Modifier.height(10.dp))
         Transport(now, big = true)
         Spacer(Modifier.height(24.dp))
-        if (lyricsWindow(now) != null) {
-            // The real lyrics list in a card: scroll it, tap a line to jump there. Only the
-            // header opens full screen, so a tap meant for a line never throws the page away
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(cardColor)) {
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClickLabel = "Full screen lyrics", onClick = onExpandLyrics)
-                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Lyrics", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
-                    Icon(Icons.Rounded.OpenInFull, "Full screen lyrics", tint = Lit.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                }
-                LyricsList(now, LyrenneText.lyricsCard, Modifier.fillMaxWidth().height(LYRICS_CARD_HEIGHT), sidePadding = 20.dp)
-            }
-        }
-        UpNext(now, onQueue)
+        PlayerTabs(now, cardColor, startTab, onExpandLyrics, onQueue)
         Spacer(Modifier.height(32.dp))
     }
 }
 
-/** The next three songs, YouTube Music's split queue answered in a card under the lyrics. */
+/**
+ * One card, three tabs: Up next, Lyrics, Recent. It replaced a lyrics card and an Up next card
+ * stacked one under the other; the queue editor and full-screen lyrics stay one tap away from it.
+ * Opens on [startTab] when the player card asked for one, else on Lyrics when the song has them.
+ */
 @Composable
-private fun UpNext(now: NowPlaying, onQueue: () -> Unit) {
-    val next = now.queue.drop(now.queueIndex + 1).take(3)
-    if (next.isEmpty()) return
-    Spacer(Modifier.height(16.dp))
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f)).padding(vertical = 14.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Up next", style = MaterialTheme.typography.labelLarge, color = Lit.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
-            Text(
-                "Queue", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onQueue).padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+private fun PlayerTabs(now: NowPlaying, cardColor: Color, startTab: PlayerTab?, onExpandLyrics: () -> Unit, onQueue: () -> Unit) {
+    val hasLyrics = lyricsWindow(now) != null
+    var tab by rememberSaveable(startTab) { mutableStateOf(startTab ?: if (hasLyrics) PlayerTab.Lyrics else PlayerTab.UpNext) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(cardColor)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PlayerTab.entries.forEach { t ->
+                val on = t == tab
+                Text(
+                    t.label, style = MaterialTheme.typography.labelLarge,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else Lit.copy(alpha = 0.8f),
+                    modifier = Modifier.clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable { tab = t }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            when (tab) {
+                PlayerTab.Lyrics -> if (hasLyrics) IconButton(onClick = onExpandLyrics) {
+                    Icon(Icons.Rounded.OpenInFull, "Full screen lyrics", tint = Lit.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                }
+                PlayerTab.UpNext -> Text(
+                    "Edit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Edit the queue", onClick = onQueue).padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                PlayerTab.Recent -> {}
+            }
         }
-        next.forEachIndexed { i, t ->
+        Box(Modifier.fillMaxWidth().height(LYRICS_CARD_HEIGHT)) {
+            when (tab) {
+                PlayerTab.Lyrics ->
+                    if (hasLyrics) LyricsList(now, LyrenneText.lyricsCard, Modifier.fillMaxSize(), sidePadding = 20.dp)
+                    else TabEmpty("No lyrics for this song")
+                PlayerTab.UpNext -> {
+                    val start = now.queueIndex + 1
+                    val next = now.queue.drop(start)
+                    if (next.isEmpty()) TabEmpty("Nothing queued. Autoplay picks up from here")
+                    else TrackList(next) { i -> PlayerHub.playAt(start + i) }
+                }
+                PlayerTab.Recent -> {
+                    // Played this session, newest first: the queue before the playing song
+                    val played = now.queue.take(now.queueIndex.coerceAtLeast(0)).asReversed()
+                    if (played.isEmpty()) TabEmpty("Songs you play show up here")
+                    else TrackList(played) { i -> PlayerHub.playAt(now.queueIndex - 1 - i) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabEmpty(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f))
+    }
+}
+
+@Composable
+private fun TrackList(tracks: List<com.lyrenne.android.playback.Track>, onPlay: (Int) -> Unit) {
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
+        items(tracks.size) { i ->
+            val t = tracks[i]
             Row(
-                Modifier.fillMaxWidth().clickable { PlayerHub.playAt(now.queueIndex + 1 + i) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clickable { onPlay(i) }.padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Art(t.artUrl, Modifier.size(40.dp))

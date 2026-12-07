@@ -115,4 +115,11 @@ object Prefs {
     // Likes
     /** When the phone last read the whole of Liked Music (epoch ms as text). */
     val likesSyncedAt = Pref("likesSyncedAt", "0")
+
+    // Player card
+    /**
+     * The fourth button on the player card, the one the listener picks (a CardSlot name): Lyrics,
+     * UpNext, Shuffle or Repeat. Defaults to Lyrics, the one most people open from the card.
+     */
+    val cardSlot = Pref("cardSlot", "Lyrics")
 }

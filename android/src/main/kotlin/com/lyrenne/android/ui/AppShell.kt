@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -61,7 +63,8 @@ import androidx.compose.ui.unit.dp
 import com.lyrenne.android.R
 import com.lyrenne.android.hardware.DeviceProfile
 import com.lyrenne.android.playback.PlayerHub
-import com.lyrenne.android.ui.player.MiniPlayer
+import com.lyrenne.android.ui.player.PlayerCard
+import com.lyrenne.android.ui.player.PlayerTab
 import com.lyrenne.android.ui.player.NowPlayingScreen
 import com.lyrenne.android.ui.screens.CollectionScreen
 import com.lyrenne.android.ui.screens.HomeScreen
@@ -116,6 +119,18 @@ fun AppShell(
     val stack = remember { mutableStateListOf<Item.Collection>() }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var playerTab by rememberSaveable { mutableStateOf<PlayerTab?>(null) }
+    // The card folds to a one-line ticker while a list scrolls down, and comes back on the way up
+    var cardFolded by rememberSaveable { mutableStateOf(false) }
+    val foldOnScroll = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y < -6f) cardFolded = true else if (available.y > 12f) cardFolded = false
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val openPlayer: (PlayerTab?) -> Unit = { playerTab = it; playerOpen = true }
     var mixOpen by rememberSaveable { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
     var playlistFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
@@ -193,14 +208,14 @@ fun AppShell(
                 ShellLayout.Landscape -> Row(Modifier.fillMaxSize()) {
                     Rail(tab, select)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        pages(Modifier.weight(1f).fillMaxWidth())
-                        MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.navigationBarsPadding().padding(8.dp))
+                        pages(Modifier.weight(1f).fillMaxWidth().nestedScroll(foldOnScroll))
+                        PlayerCard(cardFolded, { cardFolded = it }, openPlayer, Modifier.navigationBarsPadding().padding(8.dp))
                     }
                 }
                 ShellLayout.Phone -> {
-                    pages(Modifier.fillMaxSize())
+                    pages(Modifier.fillMaxSize().nestedScroll(foldOnScroll))
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+                        PlayerCard(cardFolded, { cardFolded = it }, openPlayer, Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
                         BottomBar(tab, select)
                     }
                 }
@@ -210,7 +225,7 @@ fun AppShell(
                 enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
                 exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) { it } + fadeOut(),
             ) {
-                NowPlayingScreen(onClose = { playerOpen = false })
+                NowPlayingScreen(onClose = { playerOpen = false }, startTab = playerTab)
             }
             if (mixOpen) mixSheet { mixOpen = false }
             menuFor?.let { t ->
@@ -251,15 +266,26 @@ private fun NavItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
         Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Library carries how many songs are still downloading, so it is known without opening it
+        val downloading = if (tab == Tab.Library) com.lyrenne.android.download.Downloads.active.collectAsState().value
+            .count { it.value.status !is com.lyrenne.android.download.DownloadStatus.Failed } else 0
+        Box {
         Box(
             Modifier.clip(CircleShape)
                 .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0f))
                 .padding(horizontal = 18.dp, vertical = 4.dp)
         ) {
             Icon(
-                if (selected) tab.on else tab.off, tab.label,
+                if (selected) tab.on else tab.off, if (downloading > 0) "${tab.label}, $downloading downloading" else tab.label,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp),
+            )
+        }
+            if (downloading > 0) Text(
+                if (downloading > 99) "99+" else "$downloading",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = (-4).dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary).padding(horizontal = 5.dp),
             )
         }
         Spacer(Modifier.height(4.dp))

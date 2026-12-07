@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +59,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,13 +98,91 @@ val LocalSongMenu = staticCompositionLocalOf<(Track) -> Unit> { {} }
 @Composable
 fun TrackRow(track: Track, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, trailing: String? = null) {
     val openMenu = LocalSongMenu.current
+    val context = LocalContext.current
     val downloaded = Downloads.done.collectAsState().value.containsKey(track.id)
-    SongRow(
-        track.title, track.artist, track.artUrl, playing, onClick, modifier,
-        trailing = trailing,
-        downloaded = downloaded,
-        onMore = { openMenu(track) },
-    )
+    val liked = Likes.liked.collectAsState().value.contains(track.id)
+    SwipeActions(
+        // Swipe right: plays next. Swipe left: like (or remove the like)
+        startIcon = Icons.Rounded.PlaylistPlay, startLabel = "Play next",
+        onStart = { PlayerHub.playNext(listOf(track)); context.say("Plays next") },
+        endIcon = if (liked) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite, endLabel = if (liked) "Remove like" else "Like",
+        onEnd = { Likes.toggle(track.id); context.say(if (liked) "Like removed" else "Liked") },
+        modifier = modifier,
+    ) {
+        SongRow(
+            track.title, track.artist, track.artUrl, playing, onClick,
+            trailing = trailing,
+            downloaded = downloaded,
+            onMore = { openMenu(track) },
+        )
+    }
+}
+
+/**
+ * A row that can be swiped sideways for two quick actions, revealing what each does as it moves.
+ * Past the threshold it ticks (haptics) and the action runs on release; the row then springs back.
+ * Both actions are also offered to screen readers, since a swipe is not discoverable by them.
+ */
+@Composable
+fun SwipeActions(
+    startIcon: ImageVector, startLabel: String, onStart: () -> Unit,
+    endIcon: ImageVector, endLabel: String, onEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val threshold = with(density) { 88.dp.toPx() }
+    val limit = with(density) { 140.dp.toPx() }
+    var armed by remember { mutableStateOf(false) }
+    Box(
+        modifier.fillMaxWidth().semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(startLabel) { onStart(); true },
+                CustomAccessibilityAction(endLabel) { onEnd(); true },
+            )
+        }
+    ) {
+        val x = offset.value
+        if (x != 0f) {
+            val right = x > 0
+            Row(
+                Modifier.matchParentSize().background(if (armed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = LyrenneTokens.gutter),
+                horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val tint = if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                if (right) { Icon(startIcon, null, tint = tint); Spacer(Modifier.width(8.dp)); Text(startLabel, style = MaterialTheme.typography.labelLarge, color = tint) }
+                else { Text(endLabel, style = MaterialTheme.typography.labelLarge, color = tint); Spacer(Modifier.width(8.dp)); Icon(endIcon, null, tint = tint) }
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth()
+                .offset { androidx.compose.ui.unit.IntOffset(offset.value.roundToInt(), 0) }
+                .background(MaterialTheme.colorScheme.background)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { d ->
+                        val next = (offset.value + d).coerceIn(-limit, limit)
+                        scope.launch { offset.snapTo(next) }
+                        val nowArmed = kotlin.math.abs(next) >= threshold
+                        if (nowArmed != armed) {
+                            armed = nowArmed
+                            if (nowArmed) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        }
+                    },
+                    onDragStopped = {
+                        val v = offset.value
+                        if (v >= threshold) onStart() else if (v <= -threshold) onEnd()
+                        armed = false
+                        offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f))
+                    },
+                )
+        ) { content() }
+    }
 }
 
 private fun Context.say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

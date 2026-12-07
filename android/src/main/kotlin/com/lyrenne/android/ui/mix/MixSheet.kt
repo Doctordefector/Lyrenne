@@ -49,7 +49,6 @@ import com.lyrenne.android.mix.MixMaker
 import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.PlaySource
 import com.lyrenne.android.ui.components.Art
-import com.lyrenne.android.ui.components.Pill
 import com.lyrenne.android.ui.components.Skeleton
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import kotlinx.coroutines.Job
@@ -118,17 +117,15 @@ fun MixSheet(onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MixBlend.entries.forEach { b ->
-                    Pill(b.label, selected = b == blend) {
-                        if (ui == MixUi.Loading || b == blend) return@Pill
-                        blend = b
-                        Prefs.mixBlend.set(b.name)
-                        // A preview built for another blend no longer says what Play would give
-                        if (ui is MixUi.Ready) ui = MixUi.Idle
-                    }
+            com.lyrenne.android.ui.components.Segmented(MixBlend.entries.map { it.label }, MixBlend.entries.indexOf(blend), onSelect = { i ->
+                val b = MixBlend.entries[i]
+                if (ui != MixUi.Loading && b != blend) {
+                    blend = b
+                    Prefs.mixBlend.set(b.name)
+                    // A preview built for another blend no longer says what Play would give
+                    if (ui is MixUi.Ready) ui = MixUi.Idle
                 }
-            }
+            })
             Spacer(Modifier.height(10.dp))
             Text(blend.hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))

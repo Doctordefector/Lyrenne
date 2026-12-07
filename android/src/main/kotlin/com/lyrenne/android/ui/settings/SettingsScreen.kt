@@ -146,6 +146,20 @@ fun SettingsScreen(
                 SwitchRow(Icons.Rounded.AllInclusive, "Autoplay", "When the queue runs out, keep going with similar songs", checked = autoplay) {
                     com.lyrenne.android.playback.PlayerHub.setAutoplay(it)
                 }
+                val slot by Prefs.cardSlot.flow.collectAsState()
+                val slots = com.lyrenne.android.ui.player.CardSlot.entries
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Player card button", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The fourth button on the player above the tabs. Long press the card to change it there too",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    com.lyrenne.android.ui.components.Segmented(
+                        slots.map { it.label }, slots.indexOf(com.lyrenne.android.ui.player.CardSlot.current(slot)),
+                        onSelect = { Prefs.cardSlot.set(slots[it].name) },
+                    )
+                }
             }
         }
 

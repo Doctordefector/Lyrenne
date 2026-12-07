@@ -118,14 +118,10 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                         )
                     }
-                    Text(
+                    com.lyrenne.android.ui.components.LyrenneButton(
                         if (signedIn) "Sign out" else "Sign in",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (signedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.clip(CircleShape)
-                            .background(if (signedIn) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primary)
-                            .clickable { if (signedIn) confirmSignOut = true else onSignIn() }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        onClick = { if (signedIn) confirmSignOut = true else onSignIn() },
+                        primary = !signedIn, compact = true,
                     )
                 }
             }
@@ -178,7 +174,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (done.isNotEmpty()) TextButton(onClick = { confirmDeleteDownloads = true }) { Text("Delete all") }
+                    if (done.isNotEmpty()) com.lyrenne.android.ui.components.LyrenneButton("Delete all", { confirmDeleteDownloads = true }, compact = true)
                 }
             }
         }

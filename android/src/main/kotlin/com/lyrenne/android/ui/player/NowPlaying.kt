@@ -333,12 +333,8 @@ private fun TimingBar(offsetMs: Long, onDone: () -> Unit) {
 }
 
 @Composable
-private fun TextButtonLike(label: String, onClick: () -> Unit) {
-    Text(
-        label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-    )
-}
+private fun TextButtonLike(label: String, onClick: () -> Unit) =
+    com.lyrenne.android.ui.components.LyrenneButton(label, onClick, compact = true)
 
 @Composable
 fun SeekBar(now: NowPlaying) {

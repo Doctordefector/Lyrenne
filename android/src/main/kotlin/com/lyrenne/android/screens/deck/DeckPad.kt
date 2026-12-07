@@ -101,11 +101,7 @@ private fun PadButton(icon: ImageVector, label: String, size: Dp, filled: Boolea
 
 @Composable
 private fun SeekButton(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick, modifier.height(MinTouch)) {
-        Icon(icon, null, Modifier.size(24.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
-    }
+    com.lyrenne.android.ui.components.LyrenneButton(label, onClick, modifier.height(MinTouch), icon = icon, compact = true)
 }
 
 /** Steps of a tenth on the end buttons, any value on the slider. */

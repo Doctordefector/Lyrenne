@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -429,11 +430,7 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
                 Spacer(Modifier.height(8.dp))
                 Text("Sign in to bring your likes, playlists and history, and to play everything.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
-                Text(
-                    "Sign in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClick = onSignIn)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                )
+                com.lyrenne.android.ui.components.LyrenneButton("Sign in", onSignIn, icon = androidx.compose.material.icons.Icons.Rounded.AccountCircle, primary = true)
             }
             // Songs already on the phone play signed out, so they stay reachable under the card
             val hasDownloads = com.lyrenne.android.download.Downloads.done.collectAsState().value.isNotEmpty() ||

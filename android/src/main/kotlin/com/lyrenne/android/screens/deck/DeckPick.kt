@@ -176,11 +176,8 @@ private fun Heading(text: String) {
 
 @Composable
 private fun BigChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick, modifier.height(MinTouch), contentPadding = PaddingValues(horizontal = 10.dp)) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(icon, null, Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    // Busy shows as the button dimmed: the pick is already on its way
+    com.lyrenne.android.ui.components.LyrenneButton(label, onClick, modifier.height(MinTouch), icon = icon, compact = true, enabled = !busy)
 }
 
 @Composable

@@ -7,7 +7,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -205,30 +209,75 @@ fun formatTime(ms: Long): String {
 }
 
 /**
- * Two to four choices side by side, the picked one filled (the primaryContainer family, like a
- * selected [Pill]). For settings with a few named options, in place of a dropdown or a switch per
- * option: every choice is visible and one tap away.
+ * Two to four choices side by side: an outlined capsule track, the picked choice a gold capsule
+ * that slides to the one tapped. For settings with a few named options, in place of a dropdown or
+ * a switch per option: every choice is visible and one tap away.
  */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(LyrenneTokens.radiusCard))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(3.dp),
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(colors.surfaceContainer)
+            .border(1.dp, colors.outlineVariant, CircleShape).padding(4.dp),
     ) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(LyrenneTokens.radiusCard - 3.dp))
-                    .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .semantics { this.selected = on; role = Role.Tab }
-                    .clickable { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        val segment = maxWidth / options.size.coerceAtLeast(1)
+        val x by androidx.compose.animation.core.animateDpAsState(segment * selected.coerceAtLeast(0), androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), label = "thumb")
+        if (selected in options.indices) Box(Modifier.offset(x = x).width(segment).fillMaxHeight().clip(CircleShape).background(colors.primary))
+        Row(Modifier.fillMaxSize()) {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .semantics { this.selected = on; role = Role.Tab }
+                        .clickable { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (on) colors.onPrimary else colors.onSurfaceVariant,
+                    )
+                }
             }
         }
+    }
+}
+
+/**
+ * Lyrenne's buttons: capsules, flat, the brand doing the work instead of Material's defaults.
+ * [primary]: gold with a soft gold-to-bronze wash top to bottom, dark text; one per screen.
+ * Otherwise: a dark capsule with a thin gold hairline, light text, gold icon. Both shrink a touch
+ * while pressed and fade when disabled. [compact] is the 40 dp size for rows of small actions.
+ */
+@Composable
+fun LyrenneButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    primary: Boolean = false,
+    compact: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.96f else 1f, androidx.compose.animation.core.spring(stiffness = 800f), label = "press")
+    val fill = if (primary) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(colors.primary, Color(0xFFD2A867)))
+    else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh)
+    Row(
+        modifier.height(if (compact) 40.dp else 52.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.45f }
+            .clip(CircleShape).background(fill)
+            .then(if (primary) Modifier else Modifier.border(1.dp, colors.primary.copy(alpha = 0.32f), CircleShape))
+            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (compact) 16.dp else 24.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            androidx.compose.material3.Icon(icon, null, tint = if (primary) colors.onPrimary else colors.primary, modifier = Modifier.size(if (compact) 18.dp else 22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, color = if (primary) colors.onPrimary else colors.onSurface, maxLines = 1)
     }
 }

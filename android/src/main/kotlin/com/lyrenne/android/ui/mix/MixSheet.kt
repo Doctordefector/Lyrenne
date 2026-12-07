@@ -163,21 +163,8 @@ fun MixSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun GoldButton(text: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-    ) {
-        Icon(icon, null, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-}
+private fun GoldButton(text: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) =
+    com.lyrenne.android.ui.components.LyrenneButton(text, onClick, modifier, icon = icon, primary = true)
 
 @Composable
 private fun Loading() {
@@ -219,20 +206,8 @@ private fun Preview(mix: Mix, onPlay: () -> Unit, onAnother: () -> Unit) {
     }
     Spacer(Modifier.height(20.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        GoldButton("Play", Icons.Rounded.PlayArrow, Modifier.weight(1f).height(56.dp), onPlay)
-        Button(
-            onClick = onAnother,
-            modifier = Modifier.weight(1f).height(56.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Another", style = MaterialTheme.typography.titleMedium)
-        }
+        com.lyrenne.android.ui.components.LyrenneButton("Another", onAnother, Modifier.weight(1f), icon = Icons.Rounded.Refresh)
+        GoldButton("Play", Icons.Rounded.PlayArrow, Modifier.weight(1f), onPlay)
     }
 }
 

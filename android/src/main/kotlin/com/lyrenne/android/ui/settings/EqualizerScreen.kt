@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
@@ -164,9 +165,7 @@ private fun Controls(s: Eq.State) {
     }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = { Eq.reset() }) {
-            Text("Reset", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
+        com.lyrenne.android.ui.components.LyrenneButton("Reset", { Eq.reset() }, icon = androidx.compose.material.icons.Icons.Rounded.Refresh, compact = true)
     }
 }
 

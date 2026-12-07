@@ -190,7 +190,7 @@ private fun runApp() {
     DatabaseHelper.initialize()
     PreferencesManager.initialize()
     configureImageLoader()
-    NativeMemoryGuard.start()
+    runCatching { NativeMemoryGuard.start() }.onFailure { Timber.w(it, "Memory guard unavailable") } // never worth a failed launch
     applyNetworkPreferences()
     // Seeds the OS light/dark read here, before any window, instead of inside composition.
     com.lyrenne.desktop.ui.theme.SystemTheme.isDark.value

@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.material.icons.outlined.Download
 import com.lyrenne.desktop.ui.components.PillTab
 import androidx.compose.ui.focus.onFocusChanged
@@ -236,7 +238,7 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Button(onClick = onSignIn) { Text("Sign in") }
+                    LyButton(onClick = onSignIn) { Text("Sign in") }
                 }
             }
         }

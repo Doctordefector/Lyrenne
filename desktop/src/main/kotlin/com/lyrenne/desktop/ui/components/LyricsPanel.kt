@@ -289,7 +289,7 @@ fun LyricsPanel(
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                OutlinedButton(onClick = { searchFor = currentSong }) {
+                                LyOutlinedButton(onClick = { searchFor = currentSong }) {
                                     Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text("Search for lyrics")
@@ -401,13 +401,13 @@ private fun LyricsTimingMenu(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Earlier", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(48.dp))
-                OutlinedButton(onClick = { onChange(offsetMs + 100) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.1 s") }
-                OutlinedButton(onClick = { onChange(offsetMs + 500) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.5 s") }
+                LyOutlinedButton(onClick = { onChange(offsetMs + 100) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.1 s") }
+                LyOutlinedButton(onClick = { onChange(offsetMs + 500) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.5 s") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Later", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(48.dp))
-                OutlinedButton(onClick = { onChange(offsetMs - 100) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.1 s") }
-                OutlinedButton(onClick = { onChange(offsetMs - 500) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.5 s") }
+                LyOutlinedButton(onClick = { onChange(offsetMs - 100) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.1 s") }
+                LyOutlinedButton(onClick = { onChange(offsetMs - 500) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("0.5 s") }
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -475,7 +475,7 @@ private fun LyricsEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(text.trim()) }, enabled = text.isNotBlank() && text != initialText) { Text("Save") }
+            LyButton(onClick = { onSave(text.trim()) }, enabled = text.isNotBlank() && text != initialText) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -846,7 +846,7 @@ private fun LyricsSearchDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = ::runSearch, enabled = title.isNotBlank() && !searching) {
+                    LyButton(onClick = ::runSearch, enabled = title.isNotBlank() && !searching) {
                         Text("Search")
                     }
                     if (searching) {

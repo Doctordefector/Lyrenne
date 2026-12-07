@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.link
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -147,7 +149,7 @@ fun LyrenneLinkSettings(filter: String = "") {
             title = { Text("Forget paired phones?") },
             text = { Text("Every phone paired with Lyrenne stops working until it scans the new QR code. The stream overlay is not affected.") },
             confirmButton = {
-                Button(onClick = {
+                LyButton(onClick = {
                     LyrenneLink.rotateToken()
                     confirmRotate = false
                     LyrenneLink.notice.value = "Paired phones forgotten. Scan the new QR code to pair again."

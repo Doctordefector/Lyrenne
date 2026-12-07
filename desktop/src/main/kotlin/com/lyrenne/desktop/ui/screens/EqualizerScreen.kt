@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.TransformOrigin
@@ -303,7 +305,7 @@ fun EqualizerScreen(
                 Spacer(Modifier.height(16.dp))
 
                 // Reset button
-                OutlinedButton(
+                LyOutlinedButton(
                     onClick = {
                         localBands = List(10) { 0f }
                         localPreamp = 12f
@@ -362,7 +364,7 @@ private fun HeadphoneCard(correcting: String?, fitNote: Double?, available: Bool
                 )
             }
             Spacer(Modifier.width(12.dp))
-            FilledTonalButton(onClick = onFind, enabled = available) {
+            LyOutlinedButton(onClick = onFind, enabled = available) {
                 Text(if (correcting != null) "Change headphones" else "Find my headphones")
             }
         }

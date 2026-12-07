@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -82,7 +84,7 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         AuthManager.logout()
                         showLogoutDialog = false
@@ -110,7 +112,7 @@ fun SettingsScreen(
             title = { Text("Clear Cache") },
             text = { Text("This will delete ${formatBytes(cacheSize)} of cached data. Downloaded songs will not be affected.") },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         scope.launch {
                             PreferencesManager.clearCache()
@@ -767,20 +769,11 @@ fun SettingsScreen(
                         title = "Theme",
                         subtitle = "Follow the system, or always light or dark",
                         trailing = {
-                            SingleChoiceSegmentedButtonRow {
-                                listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
-                                    .forEachIndexed { index, (mode, label) ->
-                                        SegmentedButton(
-                                            selected = preferences.themeMode == mode,
-                                            onClick = { PreferencesManager.setThemeMode(mode) },
-                                            shape = SegmentedButtonDefaults.itemShape(index, 3),
-                                            colors = SegmentedButtonDefaults.colors(
-                                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        ) { Text(label) }
-                                    }
-                            }
+                            com.lyrenne.desktop.ui.components.LySegmented(
+                                listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK), preferences.themeMode,
+                                label = { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; else -> "Dark" } },
+                                onSelect = { PreferencesManager.setThemeMode(it) }
+                            )
                         }
                     )
                 }
@@ -934,11 +927,11 @@ fun SettingsScreen(
                                 Spacer(Modifier.height(4.dp))
                             }
 
-                            Button(
+                            LyButton(
                                 onClick = {
                                     if (apiKey.isBlank() || secret.isBlank() || username.isBlank() || password.isBlank()) {
                                         loginStatus = "Error: All fields are required"
-                                        return@Button
+                                        return@LyButton
                                     }
                                     isLoggingIn = true
                                     loginStatus = null
@@ -1345,7 +1338,7 @@ fun SettingsScreen(
                                     Spacer(Modifier.height(12.dp))
                                     Row {
                                         if (AutoUpdater.canSelfUpdate) {
-                                            Button(onClick = { AutoUpdater.downloadAndInstall() }) {
+                                            LyButton(onClick = { AutoUpdater.downloadAndInstall() }) {
                                                 Text("Download & Install")
                                             }
                                             Spacer(Modifier.width(8.dp))
@@ -1404,7 +1397,7 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Button(onClick = { AutoUpdater.applyUpdate() }) {
+                                    LyButton(onClick = { AutoUpdater.applyUpdate() }) {
                                         Text("Restart & Update")
                                     }
                                 }
@@ -1632,7 +1625,7 @@ private fun ProxyConfigCard(
                     modifier = Modifier.weight(1f).suppressMediaKeys()
                 )
             }
-            Button(
+            LyButton(
                 onClick = {
                     PreferencesManager.setProxyConfig(
                         type = editType,

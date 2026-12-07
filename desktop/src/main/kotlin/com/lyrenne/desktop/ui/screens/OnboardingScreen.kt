@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.theme.selectedChipColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -101,7 +103,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
             }
 
-            Button(
+            LyButton(
                 onClick = { if (step == STEP_DONE) finish() else step++ },
                 enabled = canAdvance
             ) {
@@ -360,7 +362,7 @@ private fun SignInStep() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(24.dp))
-            OutlinedButton(onClick = { phase = SignInPhase.IDLE }) { Text("Cancel") }
+            LyOutlinedButton(onClick = { phase = SignInPhase.IDLE }) { Text("Cancel") }
         }
 
         else -> {
@@ -428,7 +430,7 @@ private fun SignInStep() {
                     color = MaterialTheme.colorScheme.error
                 )
             } else {
-                Button(onClick = { signIn() }) {
+                LyButton(onClick = { signIn() }) {
                     Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(if (error != null) "Try again" else "Open $browserName and sign in")
@@ -531,7 +533,7 @@ private fun FilesStep() {
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+                LyOutlinedButton(onClick = {
                     val chooser = JFileChooser(downloadDir).apply {
                         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
                         dialogTitle = "Choose Downloads Folder"
@@ -796,12 +798,12 @@ private fun IntegrationsStep() {
 
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(
+        LyButton(
             enabled = !busy,
             onClick = {
                 if (apiKey.isBlank() || secret.isBlank() || username.isBlank() || password.isBlank()) {
                     status = "Error: all four fields are required"
-                    return@Button
+                    return@LyButton
                 }
                 busy = true
                 status = null

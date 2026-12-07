@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 /** The main action of a screen or header (Play). Filled. */
 @Composable
 fun PrimaryAction(text: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Button(onClick = onClick, modifier = modifier, enabled = enabled) {
+    LyButton(onClick = onClick, modifier = modifier, enabled = enabled) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -51,7 +51,7 @@ fun PrimaryAction(text: String, icon: ImageVector?, onClick: () -> Unit, modifie
 /** A secondary action beside [PrimaryAction] (Shuffle, Download). Outlined. */
 @Composable
 fun SecondaryAction(text: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    OutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+    LyOutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))

@@ -712,6 +712,7 @@ tile or header; five hand-written copies of the song menu had drifted apart befo
 | `Tip` | Tooltip; every icon-only button is wrapped in one |
 | `selectedChipColors()` (Theme.kt) | Selected = the primaryContainer family everywhere, never Material's default secondaryContainer |
 | `SidePanelTabs`, `HistoryPanel` (SidePanel.kt) | The right panel: one panel, three tabs |
+| `LyButton`, `LyOutlinedButton`, `LySegmented` (LyButtons.kt) | Every filled and outlined button, and every few-choice row. Material's signature, so a call site only renames; capsules, primary with a soft wash, secondary with a primary-colour hairline. Dialog TextButtons stay Material's |
 
 ### One right panel, two pinned dock buttons
 

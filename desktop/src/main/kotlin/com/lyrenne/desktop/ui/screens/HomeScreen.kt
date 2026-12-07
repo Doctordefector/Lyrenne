@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.SkeletonShelf
 import com.lyrenne.desktop.ui.components.ScreenTitle
 import com.lyrenne.desktop.ui.components.MediaTile
@@ -203,7 +205,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = {
+                    LyButton(onClick = {
                         scope.launch {
                             isLoading = true
                             loadHome()

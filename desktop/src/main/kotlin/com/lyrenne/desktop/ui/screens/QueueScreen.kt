@@ -88,12 +88,7 @@ fun QueueScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Tip("Close (Esc)") {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, "Close")
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
+                    // Closed from the panel's tab strip, which holds the one close button
                     Text(
                         "Queue",
                         style = MaterialTheme.typography.headlineSmall

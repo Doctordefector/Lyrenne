@@ -108,6 +108,7 @@ data class AppPreferences(
     val lyricsPosition: LyricsPosition = LyricsPosition.LEFT,
     val lyricsClickToSeek: Boolean = true,
     val lyricsRomanize: Boolean = true,         // reading under lines in other scripts
+    val dockSlots: String = "Lyrics,Queue",     // the two panel buttons pinned on the player dock (DockSlot names)
     // Car / USB export
     val carExportDualMono: Boolean = false,     // fold L+R together for tracks mastered on one side
     // One-off safety backup written before sync first deletes local library state
@@ -227,6 +228,7 @@ object PreferencesManager {
                     } ?: LyricsPosition.LEFT,
                     lyricsClickToSeek = props.getProperty("lyricsClickToSeek")?.toBoolean() ?: true,
                     lyricsRomanize = props.getProperty("lyricsRomanize")?.toBoolean() ?: true,
+                    dockSlots = props.getProperty("dockSlots") ?: "Lyrics,Queue",
                     carExportDualMono = props.getProperty("carExportDualMono")?.toBoolean() ?: false,
                     syncPruneBackupDone = props.getProperty("syncPruneBackupDone")?.toBoolean() ?: false,
                     // Defaults to TRUE here, unlike the data class, and that asymmetry is the
@@ -316,6 +318,7 @@ object PreferencesManager {
             props.setProperty("lyricsPosition", prefs.lyricsPosition.name)
             props.setProperty("lyricsClickToSeek", prefs.lyricsClickToSeek.toString())
             props.setProperty("lyricsRomanize", prefs.lyricsRomanize.toString())
+            props.setProperty("dockSlots", prefs.dockSlots)
             props.setProperty("carExportDualMono", prefs.carExportDualMono.toString())
             props.setProperty("syncPruneBackupDone", prefs.syncPruneBackupDone.toString())
             props.setProperty("onboardingCompleted", prefs.onboardingCompleted.toString())
@@ -627,6 +630,11 @@ object PreferencesManager {
 
     fun markRewindPromptSeen(key: String) {
         _preferences.value = _preferences.value.copy(rewindPromptsSeen = _preferences.value.rewindPromptsSeen + key)
+        savePreferences()
+    }
+
+    fun setDockSlots(slots: String) {
+        _preferences.value = _preferences.value.copy(dockSlots = slots)
         savePreferences()
     }
 

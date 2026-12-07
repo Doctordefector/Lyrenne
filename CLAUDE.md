@@ -191,7 +191,8 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 #### UI Components
 | File | Purpose |
 |------|---------|
-| ui/components/MiniPlayer.kt | Player bar with seek, controls, volume, queue/lyrics buttons |
+| ui/components/MiniPlayer.kt | Player bar with seek, controls, volume, two pinned panel buttons (`DockSlot`) |
+| ui/components/SidePanel.kt | The right panel's tab strip (Up next / Lyrics / History), `HistoryPanel`, and `DockSlot` |
 | ui/components/UpdateBadge.kt | Floating "update waiting" pill below the title row, navigates to Settings |
 | ui/components/LyricsPanel.kt | Synced/plain lyrics sidebar with auto-scroll, word highlight, search dialog |
 | ui/components/AccountSwitcher.kt | Saved accounts under the Settings account card: switch, remove, add |
@@ -520,8 +521,8 @@ is a far smaller loss than the echo.
 | Ctrl+S | Toggle shuffle | No |
 | Ctrl+R | Toggle repeat | No |
 | Ctrl+F | Focus search | No |
-| Ctrl+Q | Toggle queue | No |
-| Ctrl+L | Toggle lyrics | No |
+| Ctrl+Q | Open or close the panel's Up next tab | No |
+| Ctrl+L | Open or close the panel's Lyrics tab | No |
 | Ctrl+Shift+F | Open or close Stage | No |
 | F11 | Full screen (while Stage is open) | Yes |
 | Left / Right, Space | Step through Rewind cards (while Rewind is open) | No |
@@ -710,6 +711,22 @@ tile or header; five hand-written copies of the song menu had drifted apart befo
 | `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab, detail screen (album, artist, playlist, podcast), Home, Explore, Search and Stats uses them (#28) |
 | `Tip` | Tooltip; every icon-only button is wrapped in one |
 | `selectedChipColors()` (Theme.kt) | Selected = the primaryContainer family everywhere, never Material's default secondaryContainer |
+| `SidePanelTabs`, `HistoryPanel` (SidePanel.kt) | The right panel: one panel, three tabs |
+
+### One right panel, two pinned dock buttons
+
+- **The right panel is one panel with tabs: Up next, Lyrics, History** (`SidePanelTab`, App.kt's
+  `sidePanel`; null is closed). Queue and lyrics used to be two panels sharing the slot with a flag
+  and a button each. The tab strip carries the only close button; QueueScreen and LyricsPanel lost
+  theirs. Ctrl+Q and Ctrl+L open (or close) their tab, Esc closes the panel.
+- **LyricsPanel stays composed whatever the panel shows**, at zero size when hidden: it is what
+  fetches the playing song's lyrics, which Stage and the game overlay read.
+- **The dock's right zone holds two pinned buttons** (`dockSlots`, default Lyrics + Queue, from
+  `DockSlot`: Lyrics, Queue, History, Stage). Right-click one to swap it; whatever is not pinned is
+  at the top of the ⋯ menu. Stage lost its own conditional dock button, so `dockLayout`'s budget is
+  unchanged. `DockSlot.parse` always gives two distinct buttons, whatever the stored text says.
+- **The rail says how things stand under a label**: Library "N left" / "N failed" while downloads
+  run or have failed (`downloadsStatus`), Together "N in room". `DockSlotsTest` pins both.
 
 ### Show less: Library tabs and a folded Home
 

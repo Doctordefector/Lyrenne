@@ -1,5 +1,8 @@
 package com.lyrenne.desktop.ui
 
+import com.lyrenne.desktop.ui.components.SidePanelTab
+import com.lyrenne.desktop.ui.components.SidePanelTabs
+import com.lyrenne.desktop.ui.components.HistoryPanel
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -101,8 +104,10 @@ fun App(player: DesktopPlayer) {
         )
     }
     var currentScreen by remember { mutableStateOf(Screen.Home) }
-    var showQueueScreen by remember { mutableStateOf(false) }
-    var showLyricsPanel by remember { mutableStateOf(false) }
+    // The right-hand panel and which tab it shows; null is closed. Lyrics and the queue used to be
+    // two panels sharing one slot, each with its own flag and its own button
+    var sidePanel by remember { mutableStateOf<SidePanelTab?>(null) }
+    fun togglePanel(tab: SidePanelTab) { sidePanel = if (sidePanel == tab) null else tab }
     var showCommandPalette by remember { mutableStateOf(false) }
     // Set when something navigates to Settings to do one specific thing; Settings clears it once
     // it has scrolled, so returning there later opens at the top as normal.
@@ -193,16 +198,15 @@ fun App(player: DesktopPlayer) {
                         event.key == Key.Escape -> when {
                             AutoScroll.isActive -> { AutoScroll.stop(); true }
                             showCommandPalette -> { showCommandPalette = false; true }
-                            showQueueScreen -> { showQueueScreen = false; true }
-                            showLyricsPanel -> { showLyricsPanel = false; true }
+                            sidePanel != null -> { sidePanel = null; true }
                             detailStack.isNotEmpty() -> { navigateBack(); true }
                             else -> false
                         }
                         ShortcutKeys.primary(event) -> when (event.key) {
                             // Navigation shortcuts stay global.
                             Key.F -> { currentScreen = Screen.Search; detailStack.clear(); true }
-                            ShortcutKeys.queueKey -> { showQueueScreen = !showQueueScreen; if (showQueueScreen) showLyricsPanel = false; true }
-                            Key.L -> { showLyricsPanel = !showLyricsPanel; if (showLyricsPanel) showQueueScreen = false; true }
+                            ShortcutKeys.queueKey -> { togglePanel(SidePanelTab.UpNext); true }
+                            Key.L -> { togglePanel(SidePanelTab.Lyrics); true }
                             Key.K -> { showCommandPalette = !showCommandPalette; true }
                             // Player shortcuts must not steal Ctrl+Left/Right (word jump),
                             // Ctrl+S/P/R etc. while the user is typing in a text field.
@@ -311,10 +315,16 @@ fun App(player: DesktopPlayer) {
                             ) {
                     Spacer(Modifier.height(8.dp))
 
+                    // Live status under a destination's label, so it answers "is it done?" unopened
+                    val downloads by com.lyrenne.desktop.download.DownloadManager.activeDownloads.collectAsState()
+                    val room by com.lyrenne.desktop.listentogether.ListenTogetherClient.roomState.collectAsState()
+                    val libraryStatus = downloadsStatus(downloads.values.map { it.status })
+                    val togetherStatus = room?.users?.size?.let { "$it in room" }
+
                     @Composable
                     fun ScreenButton(screen: Screen) {
                         val selected = currentScreen == screen && detailStack.isEmpty()
-                        RailButton(if (selected) screen.selectedIcon else screen.icon, screen.title, selected) {
+                        RailButton(if (selected) screen.selectedIcon else screen.icon, screen.title, selected, status = if (screen == Screen.Library) libraryStatus else null) {
                             currentScreen = screen
                             detailStack.clear()
                         }
@@ -335,7 +345,7 @@ fun App(player: DesktopPlayer) {
                         Triple(Icons.Outlined.Mic, "Identify", DetailScreen.Recognition),
                         Triple(Icons.Outlined.Headphones, "Together", DetailScreen.ListenTogether),
                     ).forEach { (icon, label, dest) ->
-                        RailButton(icon, label, detailStack.lastOrNull() == dest) {
+                        RailButton(icon, label, detailStack.lastOrNull() == dest, status = if (dest == DetailScreen.ListenTogether) togetherStatus else null) {
                             detailStack.clear()
                             detailStack.add(dest)
                         }
@@ -546,21 +556,31 @@ fun App(player: DesktopPlayer) {
                             )
                         }
 
-                        // Right-side panel: lyrics or the queue, never both, and never a
+                        // Right-side panel: one panel, three tabs (Up next, Lyrics, History), never a
                         // full-window takeover, so the player dock stays usable beside it.
-                        LyricsPanel(
-                            player = player,
-                            visible = showLyricsPanel && !showQueueScreen,
-                            onDismiss = { showLyricsPanel = false },
-                            modifier = Modifier.width(panelWidth)
-                        )
-                        if (showQueueScreen) {
-                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            QueueScreen(
-                                player = player,
-                                onDismiss = { showQueueScreen = false },
-                                modifier = Modifier.width(panelWidth.coerceAtLeast(340.dp)).fillMaxHeight()
-                            )
+                        // LyricsPanel stays composed while another tab or nothing shows: it is what
+                        // fetches lyrics for the playing song, which Stage and the overlay read.
+                        val open = sidePanel
+                        if (open != null) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(Modifier.then(if (open != null) Modifier.width(panelWidth.coerceAtLeast(340.dp)) else Modifier).fillMaxHeight()) {
+                            if (open != null) SidePanelTabs(open, onSelect = { sidePanel = it }, onClose = { sidePanel = null })
+                            Box(Modifier.weight(1f)) {
+                                LyricsPanel(
+                                    player = player,
+                                    visible = open == SidePanelTab.Lyrics,
+                                    onDismiss = { sidePanel = null },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                when (open) {
+                                    SidePanelTab.UpNext -> QueueScreen(
+                                        player = player,
+                                        onDismiss = { sidePanel = null },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    SidePanelTab.History -> HistoryPanel(player, Modifier.fillMaxSize())
+                                    else -> {}
+                                }
+                            }
                         }
                     }
                     }
@@ -568,10 +588,8 @@ fun App(player: DesktopPlayer) {
                     MiniPlayer(
                         player = player,
                         modifier = Modifier.fillMaxWidth(),
-                        onQueueClick = { showQueueScreen = !showQueueScreen; if (showQueueScreen) showLyricsPanel = false },
-                        onLyricsClick = { showLyricsPanel = !showLyricsPanel; if (showLyricsPanel) showQueueScreen = false },
-                        lyricsActive = showLyricsPanel && !showQueueScreen,
-                        queueActive = showQueueScreen,
+                        panelTab = sidePanel,
+                        onPanelTab = ::togglePanel,
                         artTint = artTint,
                         onArtistClick = ::navigateToArtist
                     )
@@ -594,8 +612,8 @@ fun App(player: DesktopPlayer) {
                             is PaletteAction.GoGameMode -> { currentScreen = Screen.Settings; detailStack.clear(); settingsScrollTarget = com.lyrenne.desktop.ui.screens.SETTINGS_GROUP_GAME_MODE }
                             is PaletteAction.GoEqualizer -> { detailStack.clear(); detailStack.add(DetailScreen.Equalizer) }
                             is PaletteAction.GoStats -> { detailStack.clear(); detailStack.add(DetailScreen.Stats) }
-                            is PaletteAction.GoQueue -> { showQueueScreen = true; showLyricsPanel = false }
-                            is PaletteAction.GoLyrics -> { showLyricsPanel = !showLyricsPanel; if (showLyricsPanel) showQueueScreen = false }
+                            is PaletteAction.GoQueue -> { sidePanel = SidePanelTab.UpNext }
+                            is PaletteAction.GoLyrics -> togglePanel(SidePanelTab.Lyrics)
                             is PaletteAction.NextTrack -> scope.launch { player.playNext() }
                             is PaletteAction.PrevTrack -> scope.launch { player.playPrevious() }
                             is PaletteAction.PlaySong -> scope.launch { player.playSong(action.song) }
@@ -626,7 +644,7 @@ fun App(player: DesktopPlayer) {
  * indicator, no animation to pay for.
  */
 @Composable
-private fun RailButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RailButton(icon: ImageVector, label: String, selected: Boolean, status: String? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val fg = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
     Column(
@@ -654,6 +672,31 @@ private fun RailButton(icon: ImageVector, label: String, selected: Boolean, onCl
             color = if (selected) colors.onSurface else colors.onSurfaceVariant,
             maxLines = 1
         )
+        if (status != null) Text(
+            status,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.primary,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * The Library rail status: how many downloads are still to finish, or how many failed once
+ * nothing is left running. Null when the queue is idle and clean.
+ */
+internal fun downloadsStatus(statuses: Collection<com.lyrenne.desktop.download.DownloadStatus>): String? {
+    val running = statuses.count {
+        it == com.lyrenne.desktop.download.DownloadStatus.PENDING ||
+            it == com.lyrenne.desktop.download.DownloadStatus.DOWNLOADING ||
+            it == com.lyrenne.desktop.download.DownloadStatus.RETRYING
+    }
+    val failed = statuses.count { it == com.lyrenne.desktop.download.DownloadStatus.ERROR }
+    return when {
+        running > 0 -> "$running left"
+        failed > 0 -> "$failed failed"
+        else -> null
     }
 }
 

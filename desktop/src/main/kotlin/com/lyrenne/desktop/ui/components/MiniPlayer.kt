@@ -21,6 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -50,10 +52,8 @@ import kotlinx.coroutines.flow.first
 fun MiniPlayer(
     player: DesktopPlayer,
     modifier: Modifier = Modifier,
-    onQueueClick: () -> Unit = {},
-    onLyricsClick: () -> Unit = {},
-    lyricsActive: Boolean = false,
-    queueActive: Boolean = false,
+    panelTab: SidePanelTab? = null,
+    onPanelTab: (SidePanelTab) -> Unit = {},
     artTint: State<Color> = remember { mutableStateOf(Color.Transparent) },
     onArtistClick: (String) -> Unit = {}
 ) {
@@ -199,42 +199,22 @@ fun MiniPlayer(
 
             Spacer(Modifier.width(12.dp))
 
-            // ---- Right: lyrics, queue, overflow, volume
-            // Stage gets its own button when the volume slider can spare the room, else a menu entry.
-            val stageInDock = layout.volumeSliderWidth >= 96.dp
+            // ---- Right: two pinned buttons (Lyrics and Queue unless changed), overflow, volume.
+            // The pinned pair is the listener's: right-click one to swap it, and whatever is not
+            // pinned (History, Stage) waits in the overflow. Same 160 dp budget as before.
+            val slots = DockSlot.parse(prefs.dockSlots)
             Row(
                 Modifier.weight(1f),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (stageInDock) LabeledPlayerButton(
-                    onClick = com.lyrenne.desktop.ui.stage.StageMode::open,
-                    icon = Icons.Outlined.Fullscreen,
-                    label = "Stage",
-                    contentDescription = "Open Stage",
-                    selected = false,
-                    shortcut = com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL
-                )
-                LabeledPlayerButton(
-                    onClick = onLyricsClick,
-                    icon = PlayerIcons.Lyrics,
-                    label = "Lyrics",
-                    contentDescription = if (lyricsActive) "Close lyrics" else "Open lyrics",
-                    selected = lyricsActive,
-                    shortcut = com.lyrenne.desktop.ui.ShortcutKeys.label("L")
-                )
-                LabeledPlayerButton(
-                    onClick = onQueueClick,
-                    icon = PlayerIcons.Queue,
-                    label = "Queue",
-                    contentDescription = if (queueActive) "Close queue" else "Open queue",
-                    selected = queueActive,
-                    shortcut = com.lyrenne.desktop.ui.ShortcutKeys.queueLabel
-                )
+                slots.forEachIndexed { position, slot ->
+                    DockSlotButton(slot, position, slots, panelTab, onPanelTab)
+                }
 
                 // Speed and the sleep timer are rare, so they live in the overflow at every width.
                 Box {
-                    Tip(if (stageInDock) "Speed, sleep timer, audio output" else "Stage, speed, sleep timer, audio output") {
+                    Tip("More: " + (DockSlot.entries.filter { it !in slots }.map { it.label } + listOf("speed", "sleep timer", "audio output")).joinToString(", ")) {
                         IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(40.dp)) {
                             // Tinted while a speed or sleep timer is set, so that state stays visible.
                             Icon(
@@ -245,12 +225,15 @@ fun MiniPlayer(
                         }
                     }
                     DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                        if (!stageInDock) DropdownMenuItem(
-                            text = { Text("Stage") },
-                            onClick = { showMoreMenu = false; com.lyrenne.desktop.ui.stage.StageMode.open() },
-                            leadingIcon = { Icon(Icons.Outlined.Fullscreen, null) },
-                            trailingIcon = { Text(com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL) }
-                        )
+                        DockSlot.entries.filter { it !in slots }.forEach { slot ->
+                            DropdownMenuItem(
+                                text = { Text(slot.label) },
+                                onClick = { showMoreMenu = false; runSlot(slot, panelTab, onPanelTab) },
+                                leadingIcon = { Icon(slot.icon, null) },
+                                trailingIcon = { slotShortcut(slot)?.let { Text(it) } }
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Playback speed") },
                             onClick = { showMoreMenu = false; showSpeedMenu = true },
@@ -344,10 +327,70 @@ fun MiniPlayer(
                         },
                         onValueChangeFinished = { PreferencesManager.setVolume(PreferencesManager.preferences.value.volume) },
                         modifier = Modifier
-                            .width(if (stageInDock) layout.volumeSliderWidth - 40.dp else layout.volumeSliderWidth)
+                            .width(layout.volumeSliderWidth)
                             .wheelStep({ PreferencesManager.preferences.value.volume }, 0.05f, onChange = onVolume)
                     )
                 }
+            }
+        }
+    }
+}
+
+private fun runSlot(slot: DockSlot, panelTab: SidePanelTab?, onPanelTab: (SidePanelTab) -> Unit) {
+    val tab = slot.tab
+    if (tab != null) onPanelTab(tab) else com.lyrenne.desktop.ui.stage.StageMode.open()
+}
+
+private fun slotShortcut(slot: DockSlot): String? = when (slot) {
+    DockSlot.Lyrics -> com.lyrenne.desktop.ui.ShortcutKeys.label("L")
+    DockSlot.Queue -> com.lyrenne.desktop.ui.ShortcutKeys.queueLabel
+    DockSlot.Stage -> com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL
+    DockSlot.History -> null
+}
+
+/**
+ * One pinned dock button: opens its panel tab (lit while that tab shows) or Stage. Right-click
+ * offers the other buttons to put in its place.
+ */
+@Composable
+private fun DockSlotButton(slot: DockSlot, position: Int, slots: List<DockSlot>, panelTab: SidePanelTab?, onPanelTab: (SidePanelTab) -> Unit) {
+    var swapping by remember { mutableStateOf(false) }
+    val active = slot.tab != null && slot.tab == panelTab
+    Box(Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed) swapping = true
+            }
+        }
+    }) {
+        LabeledPlayerButton(
+            onClick = { runSlot(slot, panelTab, onPanelTab) },
+            icon = slot.icon,
+            label = slot.label,
+            contentDescription = when {
+                slot.tab == null -> "Open ${slot.label}"
+                active -> "Close ${slot.label.lowercase()}"
+                else -> "Open ${slot.label.lowercase()}"
+            },
+            selected = active,
+            shortcut = slotShortcut(slot)
+        )
+        DropdownMenu(expanded = swapping, onDismissRequest = { swapping = false }) {
+            Text(
+                "Put here instead", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            DockSlot.entries.filter { it != slot }.forEach { other ->
+                DropdownMenuItem(
+                    text = { Text(other.label) },
+                    leadingIcon = { Icon(other.icon, null) },
+                    onClick = {
+                        swapping = false
+                        PreferencesManager.setDockSlots(DockSlot.store(DockSlot.pin(slots, position, other)))
+                    }
+                )
             }
         }
     }
@@ -392,8 +435,8 @@ private fun LabeledPlayerButton(
     label: String,
     contentDescription: String,
     selected: Boolean,
-    shortcut: String
-) = Tip("$contentDescription ($shortcut)") {
+    shortcut: String?
+) = Tip(if (shortcut != null) "$contentDescription ($shortcut) · right-click to swap" else "$contentDescription · right-click to swap") {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.width(40.dp).clip(RoundedCornerShape(10.dp))

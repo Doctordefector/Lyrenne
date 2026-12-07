@@ -255,11 +255,7 @@ fun LyricsPanel(
                             }
                         }
                     }
-                    Tip("Close") {
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Close, "Close", modifier = Modifier.size(20.dp))
-                        }
-                    }
+                    // Closed from the panel's tab strip, which holds the one close button
                 }
 
                 HorizontalDivider()

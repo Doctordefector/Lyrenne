@@ -562,7 +562,9 @@ fun App(player: DesktopPlayer) {
                         // fetches lyrics for the playing song, which Stage and the overlay read.
                         val open = sidePanel
                         if (open != null) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Column(Modifier.then(if (open != null) Modifier.width(panelWidth.coerceAtLeast(340.dp)) else Modifier).fillMaxHeight()) {
+                        // Closed is zero wide, not unsized: the lyrics' slide-out asks for full width,
+                        // and an unsized column handed it the whole row, squeezing the page beside it
+                        Column(Modifier.width(if (open != null) panelWidth.coerceAtLeast(340.dp) else 0.dp).fillMaxHeight()) {
                             if (open != null) SidePanelTabs(open, onSelect = { sidePanel = it }, onClose = { sidePanel = null })
                             Box(Modifier.weight(1f)) {
                                 LyricsPanel(

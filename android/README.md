@@ -35,7 +35,7 @@ configure exactly as before.
 | **Bottom-screen deck**: pages for lyrics, a big control pad with Lyrenne's own volume (the Thor's bottom-screen gain ignores the volume keys), the queue and a visualizer, under a slim now-playing header. Opens by itself when playback starts on a dual-screen handheld (`deckAutoOpen`, Android 12+, from the service, never an activity launch), and follows the display away and back | `screens/deck/` |
 | **Stage on a bigger extra screen**: Pocket DS, Retroid Duo and the add-on make the small bottom screen main, so their top screen gets cover, lyric line and visualizer instead of the deck (`screenRoleFor`) | `screens/deck/` |
 | **No audio focus on dual-screen handhelds**, so the game's sound keeps playing | `PlaybackService` |
-| **Glyph light show**: on strip phones two zones click with the punchiest drum hits (kick on the biggest zone, snare/clap/hat on the smallest) and one holds while someone sings, the same for any genre. Never all three at once; quiet passages leave the beat zones dark. Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/GlyphKeys.kt`, `src/nothing/` |
+| **Glyph light show**: on strip phones three lights, one per kind of sound. **Words** blinks on each sung word (on the word itself when the lyrics are word-timed), **beat** on the pulse a listener taps along to, drums or not (tempo and phase followed live, carried through bars where the drums drop out), **notes** on instrument notes. A small sound classifier trained on separated stems of real songs tells voice, drum and note apart; it listens to the audio before it plays, synced to the audible clock, and runs only while a Glyph reader is on. Phone (3) matrix shows the cover breathing with the beat inside a progress ring. 30 fps, released on pause so Nothing OS gets its lights back | `glyph/GlyphKeys.kt`, `glyph/BeatTracker.kt`, `audio/SoundClasses.kt`, `tools/glyph-eval/`, `src/nothing/` |
 | **Audio tap**: our own decoded PCM through a TeeAudioProcessor into a 2048-point FFT every 512 samples: spectral flux in a kick band and a snare/hat band (onsets, not loudness), a centre-panned voice-band measure (mid minus side, 300 Hz to 3.4 kHz against the rest), band levels for the visualizer. Latency compensated, no microphone permission | `audio/AudioTap.kt`, `audio/Spectrum.kt` |
 | **Glyph Toy** (Phone (3), Phone (4a) Pro): "Lyrenne" in the Glyph Button carousel, cover pulsing in a progress ring, long-press for next, a still note and ring on the always-on display. Its manifest entry is merged only when the SDK is present | `glyph/GlyphToy.kt`, `src/nothing/` |
 | **Live lyrics** (Android 16, opt-in `liveLyrics`): the sung line as a promoted ongoing notification, reposted only when the line changes | `surfaces/LiveLyrics.kt` |
@@ -103,7 +103,8 @@ download entering the queue, surviving an app restart, cancel; Now Playing with 
 the heart and the ⋮ sheet; the queue screen's drag, remove and autoplay heading; romanized
 Korean lyrics. Not verified at all: a finished download playing offline, a like or an
 add-to-playlist reaching YouTube, autoplay appending (needs a song that plays to its end), the
-Glyph zones on a real Nothing phone (unit tested with synthetic audio and synthetic frames only).
+Glyph lights on a real Nothing phone (unit tested with synthetic audio, and scored offline on 11 real songs, see
+`tools/glyph-eval/README.md`).
 
 ## Can we build the ideas? (researched 2026-11-29)
 

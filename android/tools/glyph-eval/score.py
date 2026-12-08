@@ -1,96 +1,84 @@
-"""Scores the vocal Glyph zone against UVR vocal stems and Whisper word timestamps.
+"""Scores the three Glyph lights against the ground truth (truth.py).
 
 usage: score.py <dir> [name ...]
-For each name needs <name>.vocals.wav, <name>.words.json and <name>.glyph.csv in <dir>.
+Reads <name>.glyph.csv (audio only) and <name>.glyph-lyrics.csv (with synced lyrics), written by
+GlyphEval, and <name>.truth.json. A flash is a light going from dark to lit. For each light:
 
-- Singing: UVR vocal stem RMS within 30 dB of its loudest 5% (and above -50 dBFS), per light frame.
-- Words: Whisper word starts on the vocal stem (low-confidence words kept: singing is hard for it).
-- A flash: the vocal zone going from dark to lit.
-Reports how much of the singing is lit, how much of the silence is lit (should be near zero),
-how many words get a flash near their start, and how many flashes land on singing.
+- beat: share of flashes within 70 ms of the beat grid (a half-time beat counts), flashes per
+  minute against the song's tempo, and the tempo the light settled on;
+- words: share of flashes within 70 ms of a vocal onset in the vocal stem, share of Whisper's
+  words that got a flash within 150 ms, and share of flashes while nobody sings;
+- notes: share of flashes within 70 ms of a harmonic onset in the instruments.
+
+"random" is what flashes thrown at random instants would score, for scale.
 """
-import csv, json, os, sys, wave
+import csv, json, os, sys
 import numpy as np
 
-
-def stem_activity(path, times_ms):
-    with wave.open(path) as w:
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).astype(np.float32) / 32768
-    mono = x.mean(axis=1)
-    out = []
-    for t in times_ms:
-        c = int(t * 44.1)
-        seg = mono[max(0, c - 768):c + 768]
-        out.append(10 * np.log10(np.mean(seg ** 2) + 1e-12) if len(seg) else -120.0)
-    db = np.array(out)
-    ref = np.percentile(db, 95)
-    return (db > ref - 30) & (db > -50), db
+TOL = 70.0
 
 
-def score(d, name, suffix=".glyph.csv"):
-    rows = list(csv.DictReader(open(os.path.join(d, name + suffix))))
+def flashes(rows, col):
+    lit = np.array([float(r[col]) > 0 for r in rows])
     t = np.array([float(r["t_ms"]) for r in rows])
-    voice = np.array([float(r["voice"]) for r in rows]) > 0
-    kick = np.array([float(r["kick"]) for r in rows]) > 0
-    hit = np.array([float(r["hit"]) for r in rows]) > 0
-    singing, sdb = stem_activity(os.path.join(d, name + ".vocals.wav"), t)
-    # Vocal onsets straight from the stem: a rise of 6 dB or more over ~70 ms into singing
-    rise = np.zeros_like(sdb)
-    rise[2:] = sdb[2:] - np.minimum(sdb[1:-1], sdb[:-2])
-    cand = np.where((rise >= 6) & singing)[0]
-    stem_onsets = []
-    for i in cand:
-        if not stem_onsets or t[i] - stem_onsets[-1] > 120:
-            stem_onsets.append(t[i])
-    stem_onsets = np.array(stem_onsets)
-    words = json.load(open(os.path.join(d, name + ".words.json"), encoding="utf-8"))["words"]
-    starts = np.array([w["start"] * 1000 for w in words])
-
-    flashes = t[1:][voice[1:] & ~voice[:-1]]
-    word_hit = [np.any((flashes >= s - 150) & (flashes <= s + 250)) for s in starts]
-    onset_hit = [np.any((flashes >= o - 100) & (flashes <= o + 150)) for o in stem_onsets]
-    flash_sync = [np.any((stem_onsets >= f - 150) & (stem_onsets <= f + 100)) for f in flashes] if len(stem_onsets) else []
-    # A flash counts as on singing when singing is going on within 150 ms of it
-    def near_singing(ft):
-        m = (t >= ft - 150) & (t <= ft + 150)
-        return singing[m].any()
-    on_singing = [near_singing(f) for f in flashes]
-    dur = (t[-1] - t[0]) / 1000
-    beat_flashes = int(np.sum(kick[1:] & ~kick[:-1]) + np.sum(hit[1:] & ~hit[:-1]))
-    return {
-        "song": name + suffix.replace(".glyph", "").replace(".csv", ""),
-        "singing %": round(100 * singing.mean()),
-        "lit while singing %": round(100 * voice[singing].mean()) if singing.any() else 0,
-        "lit while silent %": round(100 * voice[~singing].mean()) if (~singing).any() else 0,
-        "words": len(starts),
-        "words flashed %": round(100 * np.mean(word_hit)) if len(word_hit) else 0,
-        "flashes on singing %": round(100 * np.mean(on_singing)) if on_singing else 0,
-        "stem onsets": len(stem_onsets),
-        "onsets flashed %": round(100 * np.mean(onset_hit)) if onset_hit else 0,
-        "flashes on an onset %": round(100 * np.mean(flash_sync)) if flash_sync else 0,
-        "voice flashes/s": round(len(flashes) / dur, 2),
-        "beat flashes/s": round(beat_flashes / dur, 2),
-        "longest lit s": round(longest(voice, t) / 1000, 1),
-    }
+    return t[1:][lit[1:] & ~lit[:-1]]
 
 
-def longest(mask, t):
-    best = cur = 0.0
-    for i in range(1, len(mask)):
-        cur = cur + (t[i] - t[i - 1]) if mask[i] else 0.0
-        best = max(best, cur)
-    return best
+def near(a, b, tol):
+    b = np.sort(np.asarray(b, float))
+    if len(a) == 0 or len(b) == 0:
+        return np.zeros(len(a), bool)
+    i = np.clip(np.searchsorted(b, a), 1, len(b) - 1)
+    return np.minimum(np.abs(b[i] - a), np.abs(b[i - 1] - a)) <= tol
+
+
+def chance(events, dur, tol=TOL):
+    grid = np.arange(0, dur, 5.0)
+    return float(near(grid, events, tol).mean()) if len(events) else 0.0
+
+
+def pct(x):
+    return f"{100 * x:3.0f}%"
+
+
+def score(d, name, suffix):
+    path = os.path.join(d, name + suffix)
+    if not os.path.exists(path):
+        return None
+    rows = list(csv.DictReader(open(path)))
+    truth = json.load(open(os.path.join(d, name + ".truth.json")))
+    dur = float(rows[-1]["t_ms"])
+    out = {"song": name + (" +lyrics" if "lyrics" in suffix else "")}
+    b = flashes(rows, "beat")
+    grid = np.array(truth["beats"], float)
+    half = (grid[:-1] + grid[1:]) / 2 if len(grid) > 1 else grid
+    on = near(b, grid, TOL)
+    out["beat on grid"] = f"{pct(on.mean() if len(b) else 0)} (random {pct(chance(grid, dur))})"
+    settled = [int(r["bpm"]) for r in rows[len(rows) // 2:] if int(r["bpm"]) > 0]
+    out["beat/min"] = f"{len(b) / dur * 60000:.0f} (song {truth['bpm']:.0f}, light settled {np.median(settled) if settled else 0:.0f})"
+    w = flashes(rows, "words")
+    vocal = truth["vocal"]
+    sung = truth["sung"]
+    in_sung = np.array([any(a - 150 <= x <= e + 150 for a, e in sung) for x in w]) if len(w) else np.array([])
+    if len(vocal) >= 10:
+        out["words on a vocal onset"] = f"{pct(near(w, vocal, TOL).mean() if len(w) else 0)} (random {pct(chance(vocal, dur))})"
+        words = np.array(truth["words"], float)
+        out["whisper words flashed"] = pct(near(words, w, 150).mean()) if len(words) and len(w) else "-"
+        out["words while silent"] = pct((~in_sung).mean()) if len(w) else "-"
+    else:
+        out["words on a vocal onset"] = f"no singing: {len(w)} flashes"
+        out["whisper words flashed"] = "-"
+        out["words while silent"] = "-"
+    n = flashes(rows, "notes")
+    notes = truth["notes"]
+    out["notes on a note"] = f"{pct(near(n, notes, TOL).mean() if len(n) else 0)} (random {pct(chance(notes, dur))}), {len(n) / dur * 1000:.1f}/s"
+    return out
 
 
 if __name__ == "__main__":
     d = sys.argv[1]
-    names = sorted(f[:-len(".glyph.csv")] for f in os.listdir(d) if f.endswith(".glyph.csv"))
-    pick = sys.argv[2:]
-    results = []
-    for n in names:
-        for f in sorted(os.listdir(d)):
-            if f.startswith(n + ".glyph") and f.endswith(".csv") and (not pick or any(p in f for p in pick)):
-                results.append(score(d, n, f[len(n):]))
+    names = sys.argv[2:] or sorted(f[:-len(".glyph.csv")] for f in os.listdir(d) if f.endswith(".glyph.csv"))
+    results = [r for n in names for s in (".glyph.csv", ".glyph-lyrics.csv") if (r := score(d, n, s))]
     keys = list(results[0].keys())
     print(" | ".join(keys))
     for r in results:

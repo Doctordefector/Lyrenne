@@ -38,8 +38,30 @@ data class SpectralFrame(
     val voiceDb: Float = SILENT_DB,
     /** Cymbal and sibilance air, 6 to 14 kHz: a drum hit rises here too, a vowel does not. */
     val airFlux: Float = 0f,
+    /**
+     * Tonal onsets: the rise of tonal peaks (harmonics) anywhere from 60 Hz to 5 kHz in the whole
+     * mix. A struck chord, a piano key, a synth stab or a sung word all lift peaks; a drum lifts
+     * the band as noise and barely registers. One of the classifier's inputs.
+     */
+    val noteFlux: Float = 0f,
+    /**
+     * The same rise in the side channel (left minus right), 150 Hz to 5 kHz. Lead vocals sit in
+     * the centre; guitars, keys, strings and pads are usually spread, so this is mostly
+     * instruments.
+     */
+    val sideNoteFlux: Float = 0f,
+    /** Tonal rises from 50 to 280 Hz: bass notes, which no lead voice sings. */
+    val bassNoteFlux: Float = 0f,
     /** Whole slice, dBFS. */
     val loudDb: Float = SILENT_DB,
+    /**
+     * [SoundModel]'s judgement, each 0..1: a voice starts here, a drum hit, an instrument note,
+     * and someone is singing. All 0 until the model has heard the hops after this one.
+     */
+    val voice: Float = 0f,
+    val drum: Float = 0f,
+    val note: Float = 0f,
+    val sung: Float = 0f,
     /** Linear band magnitudes for the visualizer's bars: bass, mids, treble. */
     val bass: Float = 0f,
     val mid: Float = 0f,
@@ -58,6 +80,12 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
     init { require(size >= 64 && size and (size - 1) == 0) { "size must be a power of two" } }
 
     private val half = size / 2
+
+    /**
+     * Samples between slices: [HOP] at 44.1 kHz, the same 11.6 ms at any other rate (YouTube's Opus
+     * streams decode at 48 kHz), so the sound classifier's context spans the time it was trained on.
+     */
+    val hop = Math.round(HOP * sampleRate / 44100.0).toInt()
     private val window = FloatArray(size) { (0.5 - 0.5 * cos(2 * PI * it / size)).toFloat() }
     // Full-scale sine reads 0 dB: amplitude A gives |X| = A * sum(window) / 2, and its power leaks
     // over the window's noise bandwidth (1.5 bins for Hann), so band sums divide that back out
@@ -79,6 +107,9 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
     private val low = bin(40f)..bin(150f)
     private val high = bin(1500f)..bin(12000f)
     private val voice = bin(300f)..bin(3400f)
+    private val notes = bin(60f)..bin(5000f)
+    private val sideNotes = bin(150f)..bin(5000f)
+    private val bassNotes = bin(50f)..bin(280f)
     private val air = bin(6000f)..bin(14000f)
     private val aboveBass = bin(150f)..bin(16000f)
     private val all = bin(40f)..bin(16000f)
@@ -94,8 +125,35 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
     // The same for the centre of the voice band (mid minus side), for syllable flux
     private val centreHistory = Array(LAG) { FloatArray(half) { FLOOR_DB } }
     private val centreNow = FloatArray(half)
+    // And for the side channel, for spread instruments
+    private val sideHistory = Array(LAG) { FloatArray(half) { FLOOR_DB } }
+    private val sideNow = FloatArray(half)
     private val powMid = FloatArray(half)
     private val powSide = FloatArray(half)
+
+    // The sound classifier's view ([features]): BANDS log-spaced bands, mid and side
+    private val bands: Array<IntRange> = run {
+        val edges = (0..BANDS).map { bin((40.0 * Math.pow(16000.0 / 40.0, it / BANDS.toDouble())).toFloat()) }
+        Array(BANDS) { b -> edges[b]..max(edges[b], edges[b + 1] - 1) }
+    }
+    private val bandMid = FloatArray(BANDS)
+    private val bandSide = FloatArray(BANDS)
+    private val bandCentre = FloatArray(BANDS)
+    private val bandCentreHistory = Array(LAG) { FloatArray(BANDS) { FLOOR_DB } }
+    private val bandMidHistory = Array(LAG) { FloatArray(BANDS) { FLOOR_DB } }
+    private val bandSideHistory = Array(LAG) { FloatArray(BANDS) { FLOOR_DB } }
+    private val bandAvg = FloatArray(BANDS)
+    private var loudAvg = 0f
+    private var averaged = false
+
+    /**
+     * What the last [analyze] heard, as the sound classifier ([SoundClasses]) reads it:
+     * [FEATURES] numbers, each roughly -2..2, independent of how loud the master is. Per band:
+     * its share of the slice, how much of it is in the stereo sides, how fast mid and side rose
+     * over ~23 ms, how loud it is against the last few seconds, and the same share and rise for
+     * the centre of the stereo image alone (where lead vocals sit); then the flux measures.
+     */
+    val features = FloatArray(FEATURES)
 
     /** [mid] and [side] hold the last [size] samples, oldest first; [side] may be null for mono. */
     fun analyze(mid: FloatArray, side: FloatArray?): SpectralFrame {
@@ -127,24 +185,82 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
         // harmonics at once, a noise peak here and there lifts one
         for (k in voice) if (isTonalPeak(k)) voiceFlux += max(0f, centreNow[k] - centreLag[k] - NOISE_RISE_DB)
         voiceFlux /= VOICE_FLUX_SCALE
+        val sideLag = sideHistory[historyHead]
+        for (k in 1 until half) sideNow[k] = max(FLOOR_DB, 10f * log10(powSide[k] + 1e-12f))
+        val noteFlux = tonalRise(logNow, lag, notes, PEAK_REACH) / NOTE_FLUX_SCALE
+        val sideNoteFlux = tonalRise(sideNow, sideLag, sideNotes, PEAK_REACH) / NOTE_FLUX_SCALE
+        val bassNoteFlux = tonalRise(logNow, lag, bassNotes, 2) / BASS_FLUX_SCALE
+        val loudDb = db(sum(powMid, all))
+        val lowFlux = flux(low, lag)
+        val highFlux = flux(high, lag)
+        val airFlux = flux(air, lag)
+        val vocalDb = vocal()
+        fillFeatures(loudDb, lowFlux, highFlux, airFlux, voiceFlux, noteFlux, sideNoteFlux, bassNoteFlux, vocalDb)
         val frame = SpectralFrame(
-            lowFlux = flux(low, lag),
-            highFlux = flux(high, lag),
+            lowFlux = lowFlux,
+            highFlux = highFlux,
             lowDb = db(sum(powMid, low)),
             highDb = db(sum(powMid, high)),
-            vocalDb = vocal(),
+            vocalDb = vocalDb,
             voiceFlux = voiceFlux,
             voiceDb = db(centrePow),
-            airFlux = flux(air, lag),
-            loudDb = db(sum(powMid, all)),
+            airFlux = airFlux,
+            noteFlux = noteFlux,
+            sideNoteFlux = sideNoteFlux,
+            bassNoteFlux = bassNoteFlux,
+            loudDb = loudDb,
             bass = kotlin.math.sqrt(sum(powMid, bassBand)),
             mid = kotlin.math.sqrt(sum(powMid, midBand)),
             treble = kotlin.math.sqrt(sum(powMid, trebleBand)),
         )
         logNow.copyInto(lag)
         centreNow.copyInto(centreLag)
+        sideNow.copyInto(sideLag)
         historyHead = (historyHead + 1) % LAG
         return frame
+    }
+
+    private fun fillFeatures(
+        loudDb: Float, lowFlux: Float, highFlux: Float, airFlux: Float, voiceFlux: Float,
+        noteFlux: Float, sideNoteFlux: Float, bassNoteFlux: Float, vocalDb: Float,
+    ) {
+        val midLag = bandMidHistory[historyHead]
+        val sideLag = bandSideHistory[historyHead]
+        val centreLag = bandCentreHistory[historyHead]
+        for (b in 0 until BANDS) {
+            bandMid[b] = db(sum(powMid, bands[b]))
+            bandSide[b] = db(sum(powSide, bands[b]))
+            var c = 0f
+            for (k in bands[b]) c += max(0f, powMid[k] - powSide[k])
+            bandCentre[b] = db(c)
+        }
+        if (!averaged) { bandMid.copyInto(bandAvg); loudAvg = loudDb; averaged = true }
+        val f = features
+        for (b in 0 until BANDS) {
+            f[b] = ((bandMid[b] - loudDb) / 20f).coerceIn(-3f, 0.5f)
+            f[BANDS + b] = ((bandSide[b] - bandMid[b]) / 20f).coerceIn(-2f, 0.5f)
+            f[2 * BANDS + b] = ((bandMid[b] - midLag[b]) / 20f).coerceIn(-1f, 1.5f)
+            f[3 * BANDS + b] = ((bandSide[b] - sideLag[b]) / 20f).coerceIn(-1f, 1.5f)
+            f[4 * BANDS + b] = ((bandMid[b] - bandAvg[b]) / 20f).coerceIn(-2f, 2f)
+            f[5 * BANDS + b] = ((bandCentre[b] - loudDb) / 20f).coerceIn(-3f, 0.5f)
+            f[6 * BANDS + b] = ((bandCentre[b] - centreLag[b]) / 20f).coerceIn(-1f, 1.5f)
+            bandAvg[b] += AVG_RATE * (bandMid[b] - bandAvg[b])
+        }
+        loudAvg += AVG_RATE * (loudDb - loudAvg)
+        val o = 7 * BANDS
+        f[o] = (lowFlux / 10f).coerceAtMost(3f)
+        f[o + 1] = (highFlux / 10f).coerceAtMost(3f)
+        f[o + 2] = (airFlux / 10f).coerceAtMost(3f)
+        f[o + 3] = voiceFlux.coerceAtMost(3f)
+        f[o + 4] = noteFlux.coerceAtMost(3f)
+        f[o + 5] = sideNoteFlux.coerceAtMost(3f)
+        f[o + 6] = bassNoteFlux.coerceAtMost(3f)
+        f[o + 7] = (vocalDb / 20f).coerceIn(-2f, 1f)
+        f[o + 8] = ((loudDb - loudAvg) / 20f).coerceIn(-2f, 2f)
+        f[o + 9] = ((loudDb + 40f) / 20f).coerceIn(-3f, 2f)
+        bandMid.copyInto(midLag)
+        bandSide.copyInto(sideLag)
+        bandCentre.copyInto(centreLag)
     }
 
     /** A bin standing [PEAK_DB] above its surroundings (two to [PEAK_REACH] bins either side): a harmonic. */
@@ -156,6 +272,25 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
         for (d in 2..PEAK_REACH) {
             if (k - d >= 1) { sum += centreNow[k - d]; n++ }
             if (k + d < half) { sum += centreNow[k + d]; n++ }
+        }
+        return n > 0 && v - sum / n >= PEAK_DB
+    }
+
+    /** Rises of the tonal peaks of [now] within [band] against [lag], past ordinary wobble. */
+    private fun tonalRise(now: FloatArray, lag: FloatArray, band: IntRange, reach: Int): Float {
+        var s = 0f
+        for (k in band) if (isPeak(now, k, reach)) s += max(0f, now[k] - lag[k] - NOISE_RISE_DB)
+        return s
+    }
+
+    private fun isPeak(a: FloatArray, k: Int, reach: Int): Boolean {
+        val v = a[k]
+        if (k < 1 || k >= half - 1 || v < a[k - 1] || v < a[k + 1]) return false
+        var sum = 0f
+        var n = 0
+        for (d in 2..reach) {
+            if (k - d >= 1) { sum += a[k - d]; n++ }
+            if (k + d < half) { sum += a[k + d]; n++ }
         }
         return n > 0 && v - sum / n >= PEAK_DB
     }
@@ -217,5 +352,11 @@ class SpectralAnalyzer(private val sampleRate: Int, val size: Int = 2048) {
         private const val PEAK_DB = 10f
         private const val NOISE_RISE_DB = 6f
         private const val VOICE_FLUX_SCALE = 20f
+        private const val NOTE_FLUX_SCALE = 20f
+        const val BANDS = 20
+        const val FEATURES = 7 * BANDS + 10
+        /** Per hop: band averages follow the last ~3 s. */
+        private const val AVG_RATE = 0.004f
+        private const val BASS_FLUX_SCALE = 5f
     }
 }

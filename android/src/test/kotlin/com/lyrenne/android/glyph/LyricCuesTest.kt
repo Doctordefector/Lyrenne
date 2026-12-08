@@ -15,11 +15,11 @@ class LyricCuesTest {
 
     @Test
     fun wordTimedLyricsFlashOnEachWordAndHoldThroughIt() {
-        // Cues run LEAD_MS early: "world" at 1600 counts from 1480
-        val start = LyricCues.hint(wordTimed, 1500, 1460) as LyricHint.Singing
+        // Cues run LEAD_MS early: "world" at 1600 counts from 1540
+        val start = LyricCues.hint(wordTimed, 1560, 1520) as LyricHint.Singing
         assertTrue(start.wordStart)
         assertEquals(true, start.inWord)
-        val between = LyricCues.hint(wordTimed, 1300, 1270) as LyricHint.Singing
+        val between = LyricCues.hint(wordTimed, 1450, 1420) as LyricHint.Singing
         assertEquals(false, between.inWord)
         assertEquals(false, between.wordStart)
     }

@@ -74,63 +74,58 @@ class SpectrumTest {
         assertTrue("band $bandVocal dB, sung $sungVocal dB", sungVocal - bandVocal > 3)
     }
 
+    /** Analyses as AudioTap does, with the shipped sound classifier filling in each hop's classes. */
+    private fun classify(left: FloatArray, right: FloatArray): List<SpectralFrame> {
+        val model = SoundModel.shipped ?: error("the sound model is not on the classpath")
+        val stream = SoundStream(model)
+        val a = SpectralAnalyzer(rate)
+        val n = a.size
+        val out = ArrayList<SpectralFrame>()
+        var end = n
+        while (end <= left.size) {
+            val mid = FloatArray(n) { (left[end - n + it] + right[end - n + it]) / 2 }
+            val side = FloatArray(n) { (left[end - n + it] - right[end - n + it]) / 2 }
+            out += a.analyze(mid, side)
+            stream.push(a.features)?.let { p -> val i = out.size - 1 - stream.lookahead; out[i] = AudioTap.withClasses(out[i], p) }
+            end += a.hop
+        }
+        return out
+    }
+
     @Test
-    fun samplesToFlashesKicksLightTheKickZone() {
-        // 6 s: kicks every 500 ms and quiet hats every 250 ms over a soft stereo bed
-        val len = seconds(6.0)
+    fun theShippedModelLoadsAndMatchesTheAnalyzer() {
+        val model = SoundModel.shipped
+        assertTrue("sound model missing or trained on other features", model != null)
+        assertEquals(SpectralAnalyzer.FEATURES, model!!.features)
+    }
+
+    @Test
+    fun samplesToFlashesKicksDriveTheBeatLight() {
+        // 12 s: kicks every 500 ms and quiet hats every 250 ms over a soft stereo bed
+        val len = seconds(12.0)
         val rnd = Random(9)
         val l = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.01f }
         val r = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.01f }
-        val kickTimes = (1..11).map { it * 0.5 }
+        val kickTimes = (1..23).map { it * 0.5 }
         kickTimes.forEach { addKick(l, seconds(it)); addKick(r, seconds(it)) }
-        (1..23).map { it * 0.25 }.forEach { val h = FloatArray(len); addHat(h, seconds(it), rnd, 0.04f); for (i in 0 until len) { l[i] += h[i]; r[i] += h[i] } }
+        (1..47).map { it * 0.25 }.forEach { val h = FloatArray(len); addHat(h, seconds(it), rnd, 0.04f); for (i in 0 until len) { l[i] += h[i]; r[i] += h[i] } }
 
-        val frames = analyse(l, r)
+        val frames = classify(l, r)
+        assertTrue("the classifier hears the kicks as drums", kickTimes.count { k -> frames.any { f -> f.drum > 0.5f } } > 0)
         val keys = GlyphKeys(36)
+        val hopMs = SpectralAnalyzer.HOP * 1000.0 / rate
         // Fold three hops (about 35 ms) per light frame, as GlyphShow does every 33 ms
         val lit = frames.chunked(3).mapIndexed { i, chunk ->
-            val out = keys.step(AudioTap.fold(chunk), i * 35L)
-            keys.keys.kick.any { out[it] > 0 }
+            val out = keys.step(AudioTap.fold(chunk), (i * 3 * hopMs).toLong())
+            keys.keys.beat.any { out[it] > 0 }
         }
-        val flashes = lit.indices.count { lit[it] && (it == 0 || !lit[it - 1]) }
-        assertTrue("$flashes kick flashes for ${kickTimes.size} kicks", flashes in kickTimes.size - 1..kickTimes.size)
-    }
-
-    @Test
-    fun samplesToFlashesWordsLightTheVocalZoneAndDrumsDoNot() {
-        val len = seconds(6.0)
-        val rnd = Random(11)
-        val l = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.02f }
-        val r = FloatArray(len) { rnd.nextGaussian().toFloat() * 0.02f }
-        // Drums all the way through
-        (1..11).map { it * 0.5 }.forEach { addKick(l, seconds(it)); addKick(r, seconds(it)) }
-        (1..11).map { it * 0.5 + 0.25 }.forEach { val h = FloatArray(len); addHat(h, seconds(it), rnd, 0.2f); for (i in 0 until len) { l[i] += h[i]; r[i] += h[i] } }
-        // Words from 3 s: a centred 200 Hz voice, a syllable every 400 ms, each 250 ms long
-        val words = (0 until 7).map { 3.0 + it * 0.4 }
-        words.forEach { start -> addSyllable(l, r, seconds(start), seconds(0.25)) }
-
-        val keys = GlyphKeys(36)
-        val voice = analyse(l, r).chunked(3).mapIndexed { i, chunk ->
-            val out = keys.step(AudioTap.fold(chunk), i * 35L)
-            keys.keys.voice.any { out[it] > 0 }
-        }
-        val frameOf = { s: Double -> (s * 1000 / 35).toInt() }
-        assertTrue("no voice before the words", voice.take(frameOf(2.9)).none { it })
-        val lit = words.count { w -> (frameOf(w)..frameOf(w + 0.15)).any { voice.getOrElse(it) { false } } }
-        assertTrue("$lit of ${words.size} syllables lit the vocal zone", lit >= words.size - 1)
+        val after = (4_000 / (3 * hopMs)).toInt()
+        val flashes = lit.indices.count { it >= after && lit[it] && !lit[it - 1] }
+        // 8 s at 120 bpm (or its half, both are the song's beat)
+        assertTrue("$flashes beat flashes in 8 s of 120 bpm", flashes in 7..9 || flashes in 15..17)
     }
 
     /** A sung syllable, the same in both channels (centre): 200 Hz and harmonics, fast attack. */
-    private fun addSyllable(l: FloatArray, r: FloatArray, at: Int, length: Int) {
-        for (i in 0 until length) {
-            if (at + i >= l.size) break
-            val t = i.toDouble() / rate
-            val env = minOf(1.0, t / 0.01) * minOf(1.0, (length - i).toDouble() / (rate * 0.03))
-            val v = (env * (1..12).sumOf { h -> sin(2 * PI * 200 * h * t) / h } * 0.12).toFloat()
-            l[at + i] += v; r[at + i] += v
-        }
-    }
-
     /** A kick: a pitch drop from 120 to 50 Hz over a fast decay. */
     private fun addKick(into: FloatArray, at: Int) {
         var phase = 0.0

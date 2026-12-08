@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import com.lyrenne.android.audio.AudioTap
 import com.lyrenne.android.glyph.GlyphShow
 import com.lyrenne.android.hardware.DeviceProfile
@@ -53,13 +52,15 @@ class PlaybackService : MediaSessionService() {
             // The CDN refuses a URL fetched with another client's User-Agent (HTTP 403)
             spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(mapOf("User-Agent" to stream.userAgent))
         }
-        // Our own decoded audio is copied to AudioTap, which is what the Glyph lights dance to
+        // Our own decoded audio passes AudioTap on its way to the sink, with its media time, which
+        // is what the Glyph lights dance to
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(TeeAudioProcessor(AudioTap)))
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .build()
+                AudioTap.wrap(
+                    DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .build()
+                )
         }
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))

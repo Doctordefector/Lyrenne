@@ -44,8 +44,8 @@ interface GlyphLights {
 /**
  * The light show: drives a Nothing phone's Glyphs from Lyrenne's playback at 30 fps while music
  * plays, and lets go of them the moment it pauses, so Nothing OS gets its lights back for
- * notifications. Strip phones click with the punchiest drum hits on two zones and hold a third
- * while someone sings ([GlyphKeys]); the Phone (3) matrix shows the cover breathing with the bass
+ * notifications. Strip phones show three lights, the beat, the words and the instruments
+ * ([GlyphKeys]); the Phone (3) matrix shows the cover breathing with the bass
  * and a progress ring around it.
  */
 object GlyphShow {
@@ -99,7 +99,7 @@ object GlyphShow {
     private suspend fun render() {
         val l = lights ?: return
         val start = System.nanoTime()
-        var heardUpTo = AudioTap.audibleNowMs()
+        var heardUpTo: Long? = null
         while (scope.isActive) {
             val now = PlayerHub.state.value
             val levels = AudioTap.audible()
@@ -107,16 +107,18 @@ object GlyphShow {
             if (l.stripZones > 0) {
                 val k = keys ?: GlyphKeys(l.stripZones).also { keys = it }
                 if (now.track?.id != keysTrack) { k.reset(); keysTrack = now.track?.id }
-                // Everything that reached the speaker since the last frame, so no hit falls between
-                val heard = AudioTap.audibleNowMs()
-                val frame = AudioTap.audibleSince(heardUpTo, heard)
+                // Everything that reached the speaker since the last frame, so no hit falls between.
+                // A seek or a stall starts the window afresh rather than replaying a whole gap
+                val heard = AudioTap.audibleNowUs()
+                val from = heardUpTo?.takeIf { heard != null && heard >= it && heard - it < 300_000 } ?: heard?.minus(FRAME_MS * 1000)
+                val frame = if (heard == null || from == null) null else AudioTap.audibleSince(from, heard)
                 heardUpTo = heard
-                val position = smoothPosition(now)
+                val position = lyricPosition(now, heard)
                 val lyrics = com.lyrenne.android.lyrics.LyricsRepository.state.value
                 val hint = if (lyrics.songId == now.track?.id && lyrics.synced && !lyrics.lines.isNullOrEmpty())
-                    LyricCues.hint(lyrics.lines!!, position, lastLyricPosition) else LyricHint.Unknown
+                    LyricCues.hint(lyrics.lines, position, lastLyricPosition) else LyricHint.Unknown
                 lastLyricPosition = position
-                l.showStrip(k.step(frame, System.nanoTime() / 1_000_000, hint))
+                l.showStrip(k.step(frame, (heard ?: 0L) / 1000, hint))
             }
             if (l.matrixSize > 0 && !toyOwnsMatrix) l.showMatrix(matrixFrame(l.matrixSize, levels, now, art, t))
             delay(FRAME_MS)
@@ -126,17 +128,22 @@ object GlyphShow {
     private var keys: GlyphKeys? = null
     private var keysTrack: String? = null
     private var lastLyricPosition = 0L
-    private var reportedPosition = -1L
-    private var reportedAt = 0L
+    private var offsetMs = Double.NaN
 
     /**
-     * The playback position between PlayerHub's 5 Hz reports, so word flashes land on the word.
-     * The player's position is what is audible, so lyrics need no latency correction.
+     * Where the song is for its lyrics, on the same clock as the lights. The sink's audio clock
+     * ([AudioTap.audibleNowUs]) is exact and smooth but counts from an arbitrary origin; the
+     * player's position counts from the song's start but is only reported 5 times a second. The
+     * gap between them is constant while a song plays, so it is averaged and the lyrics run on
+     * the audio clock. A jump in it (a seek, the next song) is taken at once.
      */
-    private fun smoothPosition(now: com.lyrenne.android.playback.NowPlaying): Long {
+    private fun lyricPosition(now: NowPlaying, heardUs: Long?): Long {
         val t = System.nanoTime() / 1_000_000
-        if (now.positionMs != reportedPosition) { reportedPosition = now.positionMs; reportedAt = t }
-        return if (now.isPlaying) reportedPosition + ((t - reportedAt) * now.speed).toLong().coerceAtMost(1000) else reportedPosition
+        val reported = if (now.isPlaying) now.positionMs + ((t - now.positionAtMs) * now.speed).toLong().coerceIn(0, 1000) else now.positionMs
+        if (heardUs == null || !now.isPlaying) { offsetMs = Double.NaN; return reported }
+        val off = heardUs / 1000.0 - reported
+        offsetMs = if (offsetMs.isNaN() || kotlin.math.abs(off - offsetMs) > 400) off else offsetMs + 0.05 * (off - offsetMs)
+        return (heardUs / 1000.0 - offsetMs).toLong()
     }
 
     /** Cover art pulsing with the bass, inside a progress ring traced around the edge. */

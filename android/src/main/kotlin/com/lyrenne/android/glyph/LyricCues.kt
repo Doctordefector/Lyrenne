@@ -3,7 +3,7 @@ package com.lyrenne.android.glyph
 import com.lyrenne.desktop.lyrics.LyricLine
 
 /**
- * What the synced lyrics say about the voice right now, for the vocal Glyph zone. The lyrics
+ * What the synced lyrics say about the voice right now, for the words Glyph light. The lyrics
  * already know when the words are said (and Lyrenne applies the per-song timing to them), which
  * beats any guess from the audio in a dense mix, where synths and backing parts fill the same
  * frequencies a voice does.
@@ -24,8 +24,12 @@ sealed interface LyricHint {
 object LyricCues {
     /** A line with no next line to end it is taken to last at most this long. */
     const val MAX_LINE_MS = 8_000L
-    /** Lead-in: a line counts as sung from a moment before its stamp (LRC stamps run a bit late). */
-    const val LEAD_MS = 120L
+    /**
+     * Lead-in: a line counts as sung from a moment before its stamp. Measured 2026-12 on nine
+     * songs against the vocal stem's own onsets: LrcLib line stamps sit a median 0 to 90 ms after
+     * the singing starts (63 to 88% within 150 ms), so the lead is small.
+     */
+    const val LEAD_MS = 60L
 
     /**
      * The hint at [positionMs], with [previousMs] the position at the last frame (for "a word

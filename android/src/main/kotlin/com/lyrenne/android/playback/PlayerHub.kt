@@ -37,6 +37,8 @@ data class NowPlaying(
     val track: Track? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
+    /** When [positionMs] was read (System.nanoTime() / 1e6), for extrapolating between reports. */
+    val positionAtMs: Long = 0,
     val durationMs: Long = 0,
     /** Why the current song is not playing, in words a listener can act on. */
     val error: String? = null,
@@ -404,6 +406,7 @@ object PlayerHub {
             track = id?.let { tracks[it] } ?: queue.getOrNull(index),
             isPlaying = c.isPlaying,
             positionMs = c.currentPosition.coerceAtLeast(0),
+            positionAtMs = System.nanoTime() / 1_000_000,
             durationMs = c.duration.takeIf { it > 0 } ?: id?.let { tracks[it]?.durationMs } ?: 0,
             error = c.playerError?.let { e ->
                 // Signed out, YouTube's CDN refuses most streams (HTTP 403) from many networks. The

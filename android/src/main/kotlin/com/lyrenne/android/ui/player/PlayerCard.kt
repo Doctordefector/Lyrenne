@@ -11,7 +11,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -95,7 +96,7 @@ enum class CardSlot(val label: String) {
  * - **Ticker** ([collapsed]): one line, cover, title, play and an up chevron, while a list scrolls.
  *
  * Tap the card for the full player, swipe it up for the same, sideways to skip, down to fold it to
- * the ticker. Long press picks the fourth button.
+ * the ticker. Down again on the ticker closes the song. Long press picks the fourth button.
  */
 @Composable
 fun PlayerCard(
@@ -108,7 +109,11 @@ fun PlayerCard(
     val track = now.track ?: return
     val bg = animatedTint(rememberArtHues(track.artUrl), TintSurface.Dock)
     AnimatedContent(collapsed, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) }, label = "card", modifier = modifier) { folded ->
-        if (folded) Ticker(now, bg, onExpand = { onCollapsedChange(false) }, onOpen = { onOpen(null) })
+        if (folded) Ticker(
+            now, bg, onExpand = { onCollapsedChange(false) }, onOpen = { onOpen(null) },
+            // The next song starts with the whole card again
+            onCloseSong = { PlayerHub.close(); onCollapsedChange(false) },
+        )
         else Card(now, bg, onOpen, onFold = { onCollapsedChange(true) })
     }
 }
@@ -129,6 +134,7 @@ private fun Card(now: NowPlaying, bg: Color, onOpen: (PlayerTab?) -> Unit, onFol
                 customActions = listOf(
                     CustomAccessibilityAction("Open player") { onOpen(null); true },
                     CustomAccessibilityAction("Fold player") { onFold(); true },
+                    CustomAccessibilityAction("Close the song") { PlayerHub.close(); true },
                     CustomAccessibilityAction("Choose the card's fourth button") { picking = true; true },
                 )
             }
@@ -262,18 +268,38 @@ private fun CardSeek(now: NowPlaying) {
 
 /** The folded player: one line that keeps the song in view without covering the list. */
 @Composable
-private fun Ticker(now: NowPlaying, bg: Color, onExpand: () -> Unit, onOpen: () -> Unit) {
+private fun Ticker(now: NowPlaying, bg: Color, onExpand: () -> Unit, onOpen: () -> Unit, onCloseSong: () -> Unit) {
     val track = now.track ?: return
+    // Follows the finger down and fades, so closing the song is seen coming and can be taken back
+    var pulled by remember { mutableFloatStateOf(0f) }
     Row(
         Modifier.fillMaxWidth().height(44.dp)
+            .graphicsLayer { translationY = pulled; alpha = 1f - (pulled / (size.height * 2)).coerceIn(0f, 0.8f) }
             .shadow(8.dp, CircleShape).clip(CircleShape).background(bg)
+            .semantics { customActions = listOf(CustomAccessibilityAction("Close the song") { onCloseSong(); true }) }
             .clickable(onClickLabel = "Show the player card", onClick = onExpand)
             .pointerInput(Unit) {
-                var dy = 0f
-                detectVerticalDragGestures(onDragEnd = {
-                    if (dy < -60) onOpen()
-                    dy = 0f
-                }) { change, d -> change.consume(); dy += d }
+                // Same as the card: sideways skips, up opens. Down closes the song
+                var total = Offset.Zero
+                detectDragGestures(
+                    onDragStart = { total = Offset.Zero },
+                    onDragCancel = { pulled = 0f },
+                    onDragEnd = {
+                        val (dx, dy) = total
+                        pulled = 0f
+                        when {
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) && dx < -120 -> PlayerHub.next()
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) && dx > 120 -> PlayerHub.previous()
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) -> {}
+                            dy < -60 -> onOpen()
+                            dy > 40.dp.toPx() -> onCloseSong()
+                        }
+                    },
+                ) { change, drag ->
+                    change.consume()
+                    total += drag
+                    pulled = if (total.y > kotlin.math.abs(total.x)) total.y else 0f
+                }
             }
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

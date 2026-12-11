@@ -61,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -101,7 +100,7 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
     if (!pane) BackHandler { if (queueOpen) queueOpen = false else if (fullLyrics) fullLyrics = false else onClose() }
     if (pane) BackHandler(enabled = queueOpen) { queueOpen = false }
     val openMenu = { menuOpen = true }
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().swipeDownToClose(enabled = !pane && !fullLyrics && !queueOpen, onClose)) {
         ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
         if (menuOpen) PlayerMenuSheet(now.speed, onDismiss = { menuOpen = false }, onQueue = { queueOpen = true }, onSongMenu = { now.track?.let(songMenu) })
         if (queueOpen) {
@@ -169,13 +168,7 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
             }
         }
         Spacer(Modifier.height(16.dp))
-        Art(
-            now.track?.artUrl,
-            Modifier.fillMaxWidth().aspectRatio(1f)
-                .graphicsLayer { scaleX = artScale; scaleY = artScale }
-                .shadow(24.dp, RoundedCornerShape(LyrenneTokens.radiusCard), ambientColor = Color.Black, spotColor = Color.Black),
-            RoundedCornerShape(LyrenneTokens.radiusCard),
-        )
+        SwipeCover(now, Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer { scaleX = artScale; scaleY = artScale })
         Spacer(Modifier.height(28.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

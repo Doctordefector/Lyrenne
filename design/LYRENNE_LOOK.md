@@ -139,7 +139,7 @@ filled in gold with a `primaryContainer` pill behind it.
 **Mini player dock:** floats 8 above the bar, inset 8 from the screen edges, height 64, radius 20,
 art-tinted. Contents: art 44 (radius 6), title (Title M) over artist (Secondary), Play/Pause and
 Next on the right. A 2-dp gold progress hairline runs along the bottom edge inside the radius.
-Tap opens Now Playing; swipe left/right skips; swipe up opens Now Playing.
+Tap opens Now Playing; swipe left/right skips; swipe up opens Now Playing. Swipe down folds it, down again closes the song. In Now Playing: cover left/right changes songs, down leaves.
 
 **Wide (landscape handheld, unfolded foldable, tablet, iPad):** a slim navigation rail on the left
 (72 wide) replaces the bottom bar, and Now Playing becomes a permanent right pane at 40% width

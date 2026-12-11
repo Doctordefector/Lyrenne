@@ -1,9 +1,6 @@
 package com.lyrenne.android.ui.player
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -118,17 +115,13 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
     val dragged by list.interactionSource.collectIsDraggedAsState()
     var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(dragged) { if (dragged) lastTouch = System.currentTimeMillis() }
-    LaunchedEffect(current, lastTouch) {
+    // Keyed on the readings too: they load after the lines and make every row taller
+    LaunchedEffect(current, lastTouch, lyrics.romanized) {
         val idle = System.currentTimeMillis() - lastTouch
         if (idle < 4000) delay(4000 - idle)
-        if (current < 0) return@LaunchedEffect
-        val target = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
-        if (target != null) {
-            val anchor = list.layoutInfo.viewportSize.height / 3
-            list.animateScrollBy((target.offset - anchor).toFloat(), spring(stiffness = Spring.StiffnessLow))
-        } else {
-            list.scrollToItem(current, -list.layoutInfo.viewportSize.height / 3)
-        }
+        // Item offsets count from under the top padding, which is already the third of the height
+        // the line is held at. Adding a third again here put the sung line at the bottom edge
+        if (current >= 0) list.animateScrollToItem(current)
     }
     BoxWithConstraints(modifier) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = maxHeight / 3, bottom = maxHeight / 2)) {

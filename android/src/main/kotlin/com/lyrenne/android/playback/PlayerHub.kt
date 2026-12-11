@@ -187,6 +187,15 @@ object PlayerHub {
     fun previous() = controller?.seekToPrevious()
     fun seekTo(ms: Long) = controller?.seekTo(ms)
 
+    /** Ends the session: stops the song and empties the queue, so the player and its notification go away. */
+    fun close() {
+        val c = controller ?: return
+        newQueue(openEnded = false)
+        cancelSleep()
+        c.stop()
+        c.clearMediaItems()
+    }
+
     /** Seeks relative to where the player really is, so quick repeated taps add up. */
     fun seekBy(deltaMs: Long) = controller?.run {
         val end = duration.takeIf { it > 0 } ?: Long.MAX_VALUE

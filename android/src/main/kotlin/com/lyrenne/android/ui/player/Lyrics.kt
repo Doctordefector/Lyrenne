@@ -74,8 +74,7 @@ fun KaraokeLine(line: LyricLine, position: () -> Long, isCurrent: Boolean, dim: 
 
 /**
  * The synced lyrics list, full screen and in the player's lyrics card alike. The current line is
- * held a third of the way down; touching the list stops
- * the follow, and it springs back after 4 s of quiet. Tap a line to seek there.
+ * held at the top with the next lines under it; touching the list stops the follow, and it springs back after 4 s of quiet. Tap a line to seek there.
  */
 @Composable
 fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier, sidePadding: Dp = 28.dp) {
@@ -119,12 +118,10 @@ fun LyricsList(now: NowPlaying, style: TextStyle, modifier: Modifier = Modifier,
     LaunchedEffect(current, lastTouch, lyrics.romanized) {
         val idle = System.currentTimeMillis() - lastTouch
         if (idle < 4000) delay(4000 - idle)
-        // Item offsets count from under the top padding, which is already the third of the height
-        // the line is held at. Adding a third again here put the sung line at the bottom edge
         if (current >= 0) list.animateScrollToItem(current)
     }
     BoxWithConstraints(modifier) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = maxHeight / 3, bottom = maxHeight / 2)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = maxHeight)) {
             itemsIndexed(lines) { i, line ->
                 val dim = if (i < current) Lit.copy(alpha = 0.4f) else Lit.copy(alpha = 0.6f)
                 Column(

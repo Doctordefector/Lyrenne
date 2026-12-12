@@ -19,15 +19,15 @@ class CollectionDownloadTest {
     @Test
     fun `queued or downloading songs make it a stop button with progress`() {
         val state = collectionDownloadState(
-            ids, setOf("a"), mapOf("b" to p("b", DownloadStatus.DOWNLOADING), "c" to p("c", DownloadStatus.PENDING))
+            ids, setOf("a"), mapOf("b" to p("b", DownloadStatus.DOWNLOADING), "c" to p("c", DownloadStatus.PENDING), "d" to p("d", DownloadStatus.PENDING))
         )
         assertEquals(CollectionDownload.Working(1, 4), state)
     }
 
     @Test
     fun `failures show once nothing is working`() {
-        val failed = mapOf("b" to p("b", DownloadStatus.ERROR))
-        assertEquals(CollectionDownload.Failed(1), collectionDownloadState(ids, setOf("a"), failed))
+        val failed = mapOf("b" to p("b", DownloadStatus.ERROR), "c" to p("c", DownloadStatus.ERROR), "d" to p("d", DownloadStatus.ERROR))
+        assertEquals(CollectionDownload.Failed(3), collectionDownloadState(ids, setOf("a"), failed))
         val alsoWorking = failed + ("c" to p("c", DownloadStatus.RETRYING))
         assertEquals(CollectionDownload.Working(1, 4), collectionDownloadState(ids, setOf("a"), alsoWorking))
     }
@@ -39,5 +39,11 @@ class CollectionDownloadTest {
         assertEquals(CollectionDownload.None, collectionDownloadState(ids, all, emptyMap(), complete = false))
         // A song listed twice is still one song
         assertEquals(CollectionDownload.All, collectionDownloadState(ids + "a", all, emptyMap()))
+    }
+
+    @Test
+    fun `songs another playlist queued leave this one a download button`() {
+        val shared = mapOf("b" to p("b", DownloadStatus.DOWNLOADING), "c" to p("c", DownloadStatus.ERROR))
+        assertEquals(CollectionDownload.None, collectionDownloadState(ids, emptySet(), shared))
     }
 }

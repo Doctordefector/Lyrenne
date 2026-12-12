@@ -53,16 +53,18 @@ internal fun collectionDownloadState(
 ): CollectionDownload {
     val unique = ids.distinct()
     if (unique.isEmpty()) return CollectionDownload.None
-    val statuses = unique.mapNotNull { progress[it]?.status }
-    val working = statuses.count {
-        it == DownloadStatus.PENDING || it == DownloadStatus.DOWNLOADING || it == DownloadStatus.RETRYING
-    }
-    val done = unique.count { it in downloaded }
+    val rest = unique.filter { it !in downloaded }
+    if (rest.isEmpty()) return if (complete) CollectionDownload.All else CollectionDownload.None
+    val statuses = rest.map { progress[it]?.status }
+    fun DownloadStatus?.working() =
+        this == DownloadStatus.PENDING || this == DownloadStatus.DOWNLOADING || this == DownloadStatus.RETRYING
     return when {
-        working > 0 -> CollectionDownload.Working(done, unique.size)
-        statuses.any { it == DownloadStatus.ERROR } -> CollectionDownload.Failed(statuses.count { it == DownloadStatus.ERROR })
-        complete && done == unique.size -> CollectionDownload.All
-        else -> CollectionDownload.None
+        // Only this collection's own download: a few of its songs queued by another playlist they
+        // share leave its button a plain Download for the rest. COMPLETED is a song landing on disk
+        // just before `downloaded` hears of it.
+        statuses.any { !it.working() && it != DownloadStatus.ERROR && it != DownloadStatus.COMPLETED } -> CollectionDownload.None
+        statuses.any { it.working() } -> CollectionDownload.Working(unique.size - rest.size, unique.size)
+        else -> CollectionDownload.Failed(statuses.count { it == DownloadStatus.ERROR })
     }
 }
 

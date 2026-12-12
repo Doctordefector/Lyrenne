@@ -61,12 +61,17 @@ class DownloadRulesTest {
         val ids = listOf("a", "b", "c", "d")
         assertEquals(CollectionDownload.None, DownloadRules.collectionState(ids, emptySet(), emptySet()))
         assertEquals(CollectionDownload.All, DownloadRules.collectionState(ids, ids.toSet(), emptySet()))
-        val working = DownloadRules.collectionState(ids, setOf("a"), setOf("b", "c"))
+        val working = DownloadRules.collectionState(ids, setOf("a"), setOf("b", "c", "d"))
         assertTrue(working is CollectionDownload.Working)
         assertEquals(0.25f, (working as CollectionDownload.Working).doneShare, 0.001f)
         // Some on the phone but nothing on its way: offer to download the rest
         assertEquals(CollectionDownload.None, DownloadRules.collectionState(ids, setOf("a"), emptySet()))
         assertEquals(CollectionDownload.None, DownloadRules.collectionState(emptyList(), emptySet(), emptySet()))
+        // Playlist A's download queued two songs B shares: B still offers its own Download
+        assertEquals(CollectionDownload.None, DownloadRules.collectionState(ids, emptySet(), setOf("b", "c", "x")))
+        // Another playlist's failures do not turn this one's button into Retry either
+        assertEquals(CollectionDownload.None, DownloadRules.collectionState(ids, emptySet(), emptySet(), setOf("b")))
+        assertEquals(CollectionDownload.Failed(2), DownloadRules.collectionState(ids, setOf("a", "b"), emptySet(), setOf("c", "d")))
     }
 
     @Test

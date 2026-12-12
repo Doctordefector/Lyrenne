@@ -132,6 +132,8 @@ class PlaybackService : MediaSessionService() {
         ) return
         val id = player.currentMediaItem?.mediaId ?: return
         val stream = resolved.remove(id)?.first ?: return
+        // A refused URL can be the sign-in gone stale; the next resolve checks it again
+        com.lyrenne.android.auth.Session.markStale()
         val skip = refused[id].orEmpty()
         if (stream.client.isEmpty() || stream.client in skip) {
             // Already retried: start clean, so the user's own retry asks every client again

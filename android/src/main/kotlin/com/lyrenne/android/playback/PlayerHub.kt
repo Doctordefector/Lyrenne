@@ -424,6 +424,7 @@ object PlayerHub {
                     e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
                 ) {
                     if (YouTube.cookie == null) "YouTube refused this song signed out. Sign in to play it."
+                    else if (com.lyrenne.android.auth.Session.expired.value) "${com.lyrenne.android.download.Downloads.EXPIRED}."
                     else "YouTube refused this song. Try again in a moment."
                 } else "Could not play this song (${e.errorCodeName})"
             },

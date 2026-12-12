@@ -52,6 +52,8 @@ object Downloads {
 
     private val jobs = HashMap<String, Job>()
 
+    const val EXPIRED = "Your YouTube sign-in expired. Sign in again in Settings"
+
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
@@ -197,6 +199,10 @@ object Downloads {
                 } catch (e: Exception) {
                     lastError = e.message ?: lastError
                     Timber.w("Download ${track.id}: attempt ${attempt + 1} failed: $lastError")
+                    // A 403 is usually the sign-in gone stale: check it (rotating the cookies)
+                    // before the next attempt, and stop trying once YouTube says it expired
+                    if (lastError == "HTTP 403") com.lyrenne.android.auth.Session.refresh()
+                    if (com.lyrenne.android.auth.Session.expired.value) { lastError = EXPIRED; break }
                 }
             }
             update(track.id) { it.copy(status = DownloadStatus.Failed(lastError)) }

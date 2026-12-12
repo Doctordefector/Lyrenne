@@ -143,6 +143,12 @@ fun AppShell(
             if (e != null) { android.widget.Toast.makeText(context, e, android.widget.Toast.LENGTH_LONG).show(); com.lyrenne.android.library.Likes.clearError() }
         }
     }
+    // A dead sign-in looks like broken downloads and refused songs, so it is said out loud
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.lyrenne.android.auth.Session.expired.collect { dead ->
+            if (dead) android.widget.Toast.makeText(context, com.lyrenne.android.download.Downloads.EXPIRED, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     // The display this window is on. Lyrenne opened on a Thor's bottom screen is on the extra
     // display itself, and "move to the other screen" there would target its own screen
     val ownDisplay = androidx.compose.ui.platform.LocalView.current.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY

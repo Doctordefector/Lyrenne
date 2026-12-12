@@ -367,7 +367,8 @@ fun CollectionDownloadButton(songs: List<Track>, title: String, modifier: Modifi
     val state = com.lyrenne.android.download.DownloadRules.collectionState(songs.map { it.id }, done, Downloads.working(activeMap), Downloads.failed(activeMap))
     var ask by remember { mutableStateOf<String?>(null) }
     val ids = songs.map { it.id }
-    val left = songs.count { it.id !in done }
+    val queued = Downloads.working(activeMap)
+    val left = songs.count { it.id !in done && it.id !in queued }
     IconButton(
         onClick = {
             when {

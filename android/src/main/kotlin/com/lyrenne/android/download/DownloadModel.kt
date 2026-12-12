@@ -107,12 +107,17 @@ object DownloadRules {
      * Where a whole collection stands: none of it downloaded, some on the way, or all of it on the
      * phone. Drives the collection page's download button.
      */
-    fun collectionState(ids: List<String>, done: Set<String>, working: Set<String>, failed: Set<String> = emptySet()): CollectionDownload = when {
-        ids.isEmpty() -> CollectionDownload.None
-        ids.all { it in done } -> CollectionDownload.All
-        ids.any { it in working } -> CollectionDownload.Working(ids.count { it in done }.toFloat() / ids.size)
-        ids.any { it in failed } -> CollectionDownload.Failed(ids.count { it in failed })
-        else -> CollectionDownload.None
+    fun collectionState(ids: List<String>, done: Set<String>, working: Set<String>, failed: Set<String> = emptySet()): CollectionDownload {
+        if (ids.isEmpty()) return CollectionDownload.None
+        val rest = ids.filter { it !in done }
+        return when {
+            rest.isEmpty() -> CollectionDownload.All
+            // Only this collection's own download: a few of its songs queued by another playlist
+            // they share leave its button a plain Download for the rest
+            rest.any { it !in working && it !in failed } -> CollectionDownload.None
+            rest.any { it in working } -> CollectionDownload.Working(ids.count { it in done }.toFloat() / ids.size)
+            else -> CollectionDownload.Failed(rest.size)
+        }
     }
 }
 

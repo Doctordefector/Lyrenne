@@ -20,4 +20,9 @@ object AccountStore {
             if (cookie == null) remove(KEY_COOKIE) else putString(KEY_COOKIE, cookie)
         }
     }
+
+    /** The same account's cookie, rotated by Google: nothing cached is stale, so nothing is forgotten. */
+    fun update(context: Context, cookie: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putString(KEY_COOKIE, cookie) }
+    }
 }

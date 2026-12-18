@@ -62,6 +62,8 @@ object LyrenneLink {
 
     @Volatile private var accent: Pair<String, String?>? = null // song id to hex
     @Volatile private var liked = false
+    /** The app's own Quit (saves the queue first), for remotes; unset when there is no window to quit. */
+    @Volatile var onQuit: (() -> Unit)? = null
 
     fun initialize(player: DesktopPlayer) {
         if (this.player != null) return
@@ -255,6 +257,10 @@ object LyrenneLink {
                 "playNext", "enqueue" -> {
                     val song = (value as? JsonObject)?.let { LinkJson.songFrom(it) } ?: return "No song"
                     onMain { if (op == "playNext") player.addToQueueNext(song) else player.addToQueue(song) }
+                }
+                "quit" -> {
+                    val quit = onQuit ?: return "Lyrenne can't be closed from here"
+                    onMain { quit() }
                 }
                 else -> return "Unknown command"
             }

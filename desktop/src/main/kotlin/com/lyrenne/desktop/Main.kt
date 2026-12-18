@@ -268,6 +268,7 @@ private fun runApp() {
         // Initialize VLC, auth, media keys, queue restore, and integrations off the main thread
         LaunchedEffect(player) {
             // First, so Cmd+Q during startup already goes through quit().
+            com.lyrenne.desktop.link.LyrenneLink.onQuit = quit // a remote's Quit is the tray's Quit
             com.lyrenne.desktop.mac.MacIntegration.install(
                 onQuit = quit,
                 onShowWindow = { windowVisible = true; windowState.isMinimized = false }

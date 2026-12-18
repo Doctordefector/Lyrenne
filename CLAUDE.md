@@ -39,6 +39,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Search with filters (songs, videos, albums, artists, playlists) + suggestions
 - Audio playback via VLC (streaming + local files)
 - Download management with progress tracking, resume after interruption, auto-retry, and per-playlist folders
+- Ctrl+click (Cmd on a Mac) on any song row picks songs across lists; a bar at the bottom then plays them next or adds them to the queue, in pick order. A plain click drops the pick. Lives in `TrackRow` + `SongSelection`, so every list gets it (`SongSelectionTest`)
 - Queue management (add, remove, shuffle, repeat, play next). Remove and Clear in the queue panel act at once and offer Undo for 6 s (`DesktopPlayer.undoQueueChange`, `QueueUndoTest`)
 - An album's or playlist's download button shows where its songs stand (`CollectionDownloadButton`): asks before 10 or more, a progress ring that stops while it works, Retry for failed songs, Remove once all are on disk (`CollectionDownloadTest`)
 - Media key shortcuts (space, Ctrl+P, Ctrl+Right/Left, Ctrl+S, Ctrl+R, hardware media keys)

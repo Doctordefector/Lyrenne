@@ -41,6 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.lyrenne.desktop.Platform
 import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.SongInfo
 import com.lyrenne.desktop.playback.knownDurationMs
@@ -55,6 +60,7 @@ import com.lyrenne.desktop.playback.knownDurationMs
  * [liked]: null hides the heart entirely (a list that is all liked songs). Otherwise a filled
  * heart shows when liked, and an outline appears on hover; either toggles the like.
  */
+@OptIn(ExperimentalComposeUiApi::class) // WindowInfo.keyboardModifiers, for Ctrl+click
 @Composable
 fun TrackRow(
     song: SongInfo,
@@ -75,6 +81,8 @@ fun TrackRow(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val colors = MaterialTheme.colorScheme
+    val windowInfo = LocalWindowInfo.current
+    val selected = SongSelection.contains(song.id)
 
     BoxWithConstraints(modifier.fillMaxWidth().contextMenu(anchor)) {
         val wide = maxWidth >= 900.dp
@@ -83,8 +91,15 @@ fun TrackRow(
                 .fillMaxWidth()
                 .height(56.dp)
                 .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) colors.primary.copy(alpha = 0.16f) else Color.Transparent)
                 .hoverable(interaction)
-                .clickable(onClick = onClick)
+                .clickable {
+                    // Ctrl+click (Cmd on a Mac) picks songs for SongSelectionBar; a plain click drops
+                    // the pick and does what it always did.
+                    val mods = windowInfo.keyboardModifiers
+                    if (if (Platform.isMac) mods.isMetaPressed else mods.isCtrlPressed) SongSelection.toggle(song)
+                    else { SongSelection.clear(); onClick() }
+                }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

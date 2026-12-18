@@ -554,6 +554,10 @@ fun App(player: DesktopPlayer) {
                                 player,
                                 Modifier.align(Alignment.BottomCenter).padding(LyrenneTokens.contentPadding)
                             )
+                            com.lyrenne.desktop.ui.components.SongSelectionBar(
+                                player,
+                                Modifier.align(Alignment.BottomCenter).padding(LyrenneTokens.contentPadding)
+                            )
                         }
 
                         // Right-side panel: one panel, three tabs (Up next, Lyrics, History), never a

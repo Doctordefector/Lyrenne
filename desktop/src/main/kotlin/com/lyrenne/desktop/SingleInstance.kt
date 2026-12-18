@@ -24,8 +24,11 @@ object SingleInstance {
     /** False when another copy answered and was asked to show itself; the caller should exit. */
     fun claim(socket: File = File(AppPaths.dataDir, "instance.sock")): Boolean {
         val address = UnixDomainSocketAddress.of(socket.toPath())
-        runCatching {
-            SocketChannel.open(address).use { it.write(ByteBuffer.wrap(byteArrayOf(1))) }
+        // Connecting is the poke and proves another copy is up. The byte is a courtesy: the first copy
+        // closes as soon as it accepts, and on macOS that can beat the write ("Broken pipe"), which
+        // must not read as "nobody here" and start a second copy over the first one's socket.
+        runCatching { SocketChannel.open(address) }.getOrNull()?.use {
+            runCatching { it.write(ByteBuffer.wrap(byteArrayOf(1))) }
             return false
         }
         // Nobody listening: first launch, or a socket file left by a crash.

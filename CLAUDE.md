@@ -1477,6 +1477,12 @@ the Command Palette has "Show phone remote QR" and "Copy OBS overlay URL".
     browsers cannot read it cross-site (no CORS headers, Origin and `Sec-Fetch-Site` checks), and
     DNS rebinding is stopped by the Host check. A second streaming PC can add `#t=<token>`.
   - **CONTROL needs the token and the remote switched on**, even from loopback.
+- **Library for remotes** (`/api/library`, `/api/playlist?id=`, CONTROL): the playlists with
+  Liked songs (`LM`, read from the database like Library's Liked tab) first; Episodes for Later and
+  Sounds from Shorts are left out. A playlist with a `browseId` is paged from YouTube like
+  PlaylistScreen (signed-out paging for voting playlists, issue #20), a local one comes from the
+  database. Songs are cached 5 minutes, so `POST /api/play {"playlist": id, "index": n}` starts
+  that list as the queue (`playQueue`) without refetching it. Built for a Car Thing controller.
 - **Checks on every request** (`LinkSecurity`, all unit tested): Host must be a loopback name, or one
   of this PC's addresses/hostnames while the remote is on, with our port (DNS rebinding); Origin, when
   present, must be the same origin; `Sec-Fetch-Site` must be `none` or `same-origin`; POST bodies must

@@ -146,14 +146,14 @@ fun main(args: Array<String>) {
     try {
         if ("--headless" in args) com.lyrenne.desktop.headless.Headless.run(args)
         else if ("--smoke-play" in args) SmokeTest.run(args)
-        else runApp()
+        else runApp(minimized = "--minimized" in args)
     } catch (e: Throwable) {
         reportFatal(e, log)
         exitProcess(1)
     }
 }
 
-private fun runApp() {
+private fun runApp(minimized: Boolean = false) {
     // Before the database opens: a second copy only wakes the first one up.
     // A headless copy (the Steam Deck plugin's) quits when poked, so try once more after it has gone.
     // A windowed copy just gets shown twice.
@@ -215,6 +215,8 @@ private fun runApp() {
         // Centred as well as clamped: a window sized to fit is still useless if the platform
         // places it partly off-screen.
         val windowState = rememberWindowState(
+            // In the taskbar from the start: the setting, or --minimized (remotes like the Car Thing launch it this way)
+            isMinimized = minimized || PreferencesManager.preferences.value.startMinimized,
             size = defaultWindowSize(),
             position = WindowPosition(Alignment.Center)
         )

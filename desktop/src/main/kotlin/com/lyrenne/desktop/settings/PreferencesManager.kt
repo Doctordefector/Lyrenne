@@ -58,6 +58,8 @@ data class AppPreferences(
     val lastFmUsername: String? = null,
     val notificationsEnabled: Boolean = true,
     val minimizeToTray: Boolean = true,
+    /** Open in the taskbar instead of showing the window. */
+    val startMinimized: Boolean = false,
     /** Show the round always-on-top player while the main window is minimized or in the tray. */
     val floatingPlayer: Boolean = false,
     /** Where the floating player was last left, in dp. Null until it has been moved. */
@@ -177,6 +179,7 @@ object PreferencesManager {
                     lastFmUsername = props.getProperty("lastFmUsername"),
                     notificationsEnabled = props.getProperty("notificationsEnabled")?.toBoolean() ?: true,
                     minimizeToTray = props.getProperty("minimizeToTray")?.toBoolean() ?: true,
+                    startMinimized = props.getProperty("startMinimized")?.toBoolean() ?: false,
                     floatingPlayer = props.getProperty("floatingPlayer")?.toBoolean() ?: false,
                     floatingPlayerX = props.getProperty("floatingPlayerX")?.toIntOrNull(),
                     floatingPlayerY = props.getProperty("floatingPlayerY")?.toIntOrNull(),
@@ -279,6 +282,7 @@ object PreferencesManager {
             prefs.lastFmUsername?.let { props.setProperty("lastFmUsername", it) }
             props.setProperty("notificationsEnabled", prefs.notificationsEnabled.toString())
             props.setProperty("minimizeToTray", prefs.minimizeToTray.toString())
+            props.setProperty("startMinimized", prefs.startMinimized.toString())
             props.setProperty("floatingPlayer", prefs.floatingPlayer.toString())
             prefs.floatingPlayerX?.let { props.setProperty("floatingPlayerX", it.toString()) }
             prefs.floatingPlayerY?.let { props.setProperty("floatingPlayerY", it.toString()) }
@@ -427,6 +431,11 @@ object PreferencesManager {
 
     fun setNotificationsEnabled(enabled: Boolean) {
         _preferences.value = _preferences.value.copy(notificationsEnabled = enabled)
+        savePreferences()
+    }
+
+    fun setStartMinimized(enabled: Boolean) {
+        _preferences.value = _preferences.value.copy(startMinimized = enabled)
         savePreferences()
     }
 

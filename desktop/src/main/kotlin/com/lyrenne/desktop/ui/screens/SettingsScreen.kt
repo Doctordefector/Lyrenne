@@ -1021,6 +1021,20 @@ fun SettingsScreen(
 
                 item {
                     SettingsItem(
+                        icon = Icons.Default.Minimize,
+                        title = "Start Minimized",
+                        subtitle = "Open in the taskbar instead of showing the window",
+                        trailing = {
+                            Switch(
+                                checked = preferences.startMinimized,
+                                onCheckedChange = { PreferencesManager.setStartMinimized(it) }
+                            )
+                        }
+                    )
+                }
+
+                item {
+                    SettingsItem(
                         icon = Icons.Default.PictureInPictureAlt,
                         title = "Floating Mini Player",
                         subtitle = "A small round player that stays on top of other apps while Lyrenne " +

@@ -55,3 +55,52 @@ with them), full pipeline, against random flashes at the same rate:
 - Beat: 30 to 73% on the beat grid (random 18 to 29%); on all 11 songs 26 to 79%. The tempo
   settles within 3% of the published one on 9 of 11; Joji's ballad settles at 4:3 of it and the
   Dexter theme at 3:2, both of which are musical readings of those songs.
+
+## Version 3 model, 2026-12-20 (about 300 songs, Demucs stems, GRU)
+
+The shipped model is now a small recurrent network (SoundModel version 3: relu input layer, one
+32-unit GRU, sigmoid output; 11,399 weights, 45 KB, about 11 thousand multiply-adds per hop, a
+seventh of the version 2 model). It outputs vocal, drums, notes, sung, then kick, hat, bass; the app
+reads the first four and puts kick on the frame.
+
+Pipeline (Python venv with torch+CUDA, demucs, soundfile; ffmpeg on PATH; keep caches off C:):
+
+1. `stems.py <music dir> <data dir>`: Demucs htdemucs_ft on the GPU, four mono stem FLACs per song
+   (about 12 s a song on an RTX 5070 Ti), `songs.json` maps names to sources.
+2. `mixwav.py <dir>`: the mix back as WAV for truth and GlyphEval (temporary, delete after).
+3. `truth4.py <dir>`: every label from its own stem, kept only when audible in the mix.
+4. GlyphEval with `GLYPH_EVAL_DIR=<dir> GLYPH_EVAL_FEAT_ONLY=1 GLYPH_EVAL_SKIP_DONE=1
+   GLYPH_EVAL_THREADS=12 GLYPH_EVAL_HEAP=6g` for the app's features.
+5. `remix4.py <dir> 2 --exclude <holdout> --from I --limit 100`: stems of four different songs
+   panned into one 60 s mix; then truth and features again; delete their WAVs and FLACs.
+6. `gru_exp.py <dir> --holdout-file holdout.txt --out model.bin`: trains (seconds on the GPU),
+   writes version 3, scores the held-out songs through the exported file with a numpy copy of the
+   app's forward pass. `train4.py` trains the version 2 MLP the same way, for comparison.
+7. GlyphEval on the held-out mixes with `model.bin` (and `sweep.txt`), then `sweepscore.py` (words
+   and notes: precision, recall, F1, flashes while nobody sings) and `beatscore.py` (beat grid,
+   tempo). `score.py` reports precision only, which a light that rarely fires wins.
+
+Held-out results (30 songs neither model trained on, also kept out of every remix; labels from
+the stems; through the real GlyphKeys):
+
+| | old v2 (11 songs) | v3 GRU |
+|---|---|---|
+| words: flashes on a vocal onset | 42% | 59% |
+| words: flashes while nobody sings | 35% | 9% |
+| notes: notes that got a flash (flashes on a note) | 32% (70%) | 60% (78%) |
+| beat: flashes on the beat grid | 39% | 47% |
+| beat: tempo right, or half/double | 24/30 | 27/30 |
+
+What did not help, so nobody re-tries it blind: ten times the songs over the version 2 MLP
+(+1 point), a bigger MLP (96/48, +1), sharper inputs (40 mel bands mid and side, -2), lookahead
+of 186 ms (+2). Vocal onset F1 sits near 0.54 whatever the model; two separators' labels agree at
+about 0.85, so the limit is what a full mix reveals of soft syllables, not the labels. The GRU's
+gain is "someone is singing" (88% of frames against 80%), which is what keeps the words light dark
+in instrumentals.
+
+Two things the GRU needed in GlyphKeys/BeatTracker: the tempo is now read from the accent's rise
+(`Tuning.accentRise`, under `RISE_FLOOR` ignored), because a recurrent model holds a hit's
+probability up for a few frames and those plateaus smeared the tempo by 4 to 7%; and the
+tracker's silence guard (`SILENT_MEAN`) is lower to match those sparse impulses.
+
+`SoundModel` keeps scratch arrays: one instance per thread (GlyphEval makes one per song).

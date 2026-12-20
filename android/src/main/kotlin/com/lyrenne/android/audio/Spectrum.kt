@@ -62,6 +62,8 @@ data class SpectralFrame(
     val drum: Float = 0f,
     val note: Float = 0f,
     val sung: Float = 0f,
+    /** A kick drum starts here, 0..1; -1 when the model has no kick output (version 2 models). */
+    val kick: Float = -1f,
     /** Linear band magnitudes for the visualizer's bars: bass, mids, treble. */
     val bass: Float = 0f,
     val mid: Float = 0f,

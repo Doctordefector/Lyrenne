@@ -29,14 +29,25 @@ class GlyphKeys(private val zones: Int, private val tuning: Tuning = Tuning()) {
     /** Segment indexes of the beat, words and instruments lights on this phone. */
     val keys: Zones = zonesFor(zones)
 
-    /** Thresholds on the classifier's probabilities; tuned with GlyphEval on real songs. */
+    /**
+     * Thresholds on the classifier's probabilities; tuned with GlyphEval on 30 songs the model never
+     * saw (tools/glyph-eval, sweepscore.py), leaning towards few wrong flashes over catching every
+     * syllable: a light that blinks into an instrumental is what people notice.
+     */
     data class Tuning(
         /** A voice onset inside a sung line (line-timed lyrics say someone sings). */
         val voiceInLine: Float = 0.55f,
         /** A voice onset with no lyrics: stricter, and the classifier must hear singing too. */
-        val voiceAlone: Float = 0.7f,
+        val voiceAlone: Float = 0.6f,
         val sungAlone: Float = 0.6f,
-        val note: Float = 0.5f,
+        val note: Float = 0.6f,
+        /**
+         * Feed the tempo estimate the accent's rise since the last frame instead of its level. A
+         * recurrent model holds a hit's probability up for a few frames, and those plateaus smear
+         * the autocorrelation peak the tempo is read from; the rise is an impulse at each hit. Rises
+         * under [RISE_FLOOR] are jitter, not hits, and would blur the pulse just the same.
+         */
+        val accentRise: Boolean = true,
     )
 
     private val beat = BeatTracker()
@@ -48,12 +59,13 @@ class GlyphKeys(private val zones: Int, private val tuning: Tuning = Tuning()) {
     private var wordStruck = Long.MIN_VALUE / 2
     private var prevVoice = 0f
     private var prevNote = 0f
+    private var prevAccent = 0f
 
     /** A new song: forget the old one's tempo and levels. */
     fun reset() {
         beat.reset()
         beatLevel = 0f; wordLevel = 0f; noteLevel = 0f
-        prevVoice = 0f; prevNote = 0f
+        prevVoice = 0f; prevNote = 0f; prevAccent = 0f
     }
 
     /** The tempo being followed, for logs and tests; 0 while unknown. */
@@ -70,7 +82,9 @@ class GlyphKeys(private val zones: Int, private val tuning: Tuning = Tuning()) {
         // Beat: the pulse, fed by every attack (a drum, or a note where there are no drums); the
         // accents that decide which instants are the beat lean on low punch (kick, bass)
         val attack = max(f.drum, f.note)
-        val accent = attack * (0.4f + 0.6f * (f.lowFlux / LOW_PUNCH).coerceIn(0f, 1f))
+        val punch = attack * (0.4f + 0.6f * (f.lowFlux / LOW_PUNCH).coerceIn(0f, 1f))
+        val accent = if (tuning.accentRise) max(0f, punch - prevAccent - RISE_FLOOR) else punch
+        prevAccent = if (frame != null) punch else 0f
         val firedBeat = frame != null && beat.step(mediaMs, attack, accent, f.drum)
         beatLevel = if (firedBeat) 1f else beatLevel * RELEASE
 
@@ -139,6 +153,8 @@ class GlyphKeys(private val zones: Int, private val tuning: Tuning = Tuning()) {
         const val NOTE_GAP_MS = 120L
         /** Low-band flux (dB per bin) of a solid kick or bass note. */
         const val LOW_PUNCH = 8f
+        /** Accent rises smaller than this are the model's jitter, not a hit. */
+        const val RISE_FLOOR = 0.1f
 
         /**
          * Which segments are which light, from the GDK's channel maps. The **biggest** zone takes

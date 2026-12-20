@@ -192,6 +192,7 @@ object AudioTap {
     /** [f] with [SoundModel]'s probabilities. */
     fun withClasses(f: SpectralFrame, p: FloatArray) = f.copy(
         voice = p[SoundModel.VOICE], drum = p[SoundModel.DRUM], note = p[SoundModel.NOTE], sung = p[SoundModel.SUNG],
+        kick = if (p.size > SoundModel.KICK) p[SoundModel.KICK] else -1f,
     )
 
     private fun norm(v: Float, avg: Float) = (v / max(avg * 2.2f, 1e-4f)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -256,6 +257,7 @@ object AudioTap {
             drum = frames.maxOf { it.drum },
             note = frames.maxOf { it.note },
             sung = frames.sumOf { it.sung.toDouble() }.toFloat() / frames.size,
+            kick = frames.maxOf { it.kick },
             bass = frames.maxOf { it.bass },
             mid = frames.maxOf { it.mid },
             treble = frames.maxOf { it.treble },

@@ -12,8 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val lyrenneAndroidVersion = "0.6.3"
-val lyrenneAndroidVersionCode = 11
+val lyrenneAndroidVersion = "0.7.0"
+val lyrenneAndroidVersionCode = 12
 
 // The release key. Updates (Obtainium, the in-app updater) install only over an app signed with
 // the same key, so every release must use this one; never generate a second. It lives outside
@@ -188,4 +188,10 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugaring)
     testImplementation(libs.junit)
+}
+
+// GlyphEval over the big stem dataset runs songs in parallel (tools/glyph-eval); only then is
+// the test heap raised, so ordinary test runs are unchanged
+tasks.withType<Test>().configureEach {
+    System.getenv("GLYPH_EVAL_HEAP")?.let { maxHeapSize = it }
 }

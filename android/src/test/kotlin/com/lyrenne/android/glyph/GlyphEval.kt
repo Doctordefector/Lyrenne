@@ -25,27 +25,42 @@ import java.nio.ByteOrder
  *   classifier said. Skipped for remixes ("a+b"), which only exist for training.
  *
  * The classifier is `build/glyph-eval/model.bin` when present (a model being tried), else the one
- * the app ships. `sweep.txt` ("tag voiceInLine voiceAlone sungAlone note" per line) adds a CSV per
+ * the app ships. `sweep.txt` ("tag voiceInLine voiceAlone sungAlone note [level]" per line; "level" feeds the tempo the accent level, not its rise) adds a CSV per
  * tuning of [GlyphKeys.Tuning].
+ *
+ * Env `GLYPH_EVAL_DIR` points it at another folder (the big stem dataset lives outside the
+ * build tree), `GLYPH_EVAL_FEAT_ONLY=1` writes only the features, `GLYPH_EVAL_SKIP_DONE=1` skips
+ * songs whose `.feat.bin` exists. `GLYPH_EVAL_THREADS` songs run at once (default 1; each holds the
+ * whole song, ~150 MB, so give the test JVM `GLYPH_EVAL_HEAP`, e.g. 4g for 12 threads).
  */
 class GlyphEval {
     @Test
     fun evaluateSongs() {
-        val dir = File("build/glyph-eval")
+        val dir = File(System.getenv("GLYPH_EVAL_DIR") ?: "build/glyph-eval")
+        val featOnly = System.getenv("GLYPH_EVAL_FEAT_ONLY") == "1"
+        val skipDone = System.getenv("GLYPH_EVAL_SKIP_DONE") == "1"
         val songs = dir.listFiles { f -> f.name.endsWith(".mix.wav") }.orEmpty().sortedBy { it.name }
+            .filter { !skipDone || !File(dir, it.name.removeSuffix(".mix.wav") + ".feat.bin").exists() }
         if (songs.isEmpty()) return
-        val model = File(dir, "model.bin").takeIf { it.exists() }?.inputStream()?.use { SoundModel.read(it) }
-            ?.takeIf { it.features == SpectralAnalyzer.FEATURES } ?: SoundModel.shipped
+        // SoundModel reuses scratch arrays, so every song (thread) gets its own copy
+        val modelBytes = File(dir, "model.bin").takeIf { it.exists() }?.readBytes()
+            ?: SoundModel::class.java.getResourceAsStream("/glyph/sound-classes.bin")?.use { it.readBytes() }
+        fun newModel() = modelBytes?.let { b -> runCatching { SoundModel.read(b.inputStream()) }.getOrNull() }
+            ?.takeIf { it.features == SpectralAnalyzer.FEATURES }
+        val model = newModel()
         val sweep = File(dir, "sweep.txt").takeIf { it.exists() }?.readLines().orEmpty().filter { it.isNotBlank() }.map { l ->
             val p = l.trim().split(' ').filter { it.isNotEmpty() }
-            "@" + p[0] to GlyphKeys.Tuning(p[1].toFloat(), p[2].toFloat(), p[3].toFloat(), p[4].toFloat())
+            "@" + p[0] to GlyphKeys.Tuning(p[1].toFloat(), p[2].toFloat(), p[3].toFloat(), p[4].toFloat(), p.getOrNull(5) != "level")
         }
-        for (song in songs) {
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val threads = System.getenv("GLYPH_EVAL_THREADS")?.toIntOrNull() ?: 1
+        val pool = java.util.concurrent.ForkJoinPool(threads)
+        try { pool.submit { songs.parallelStream().forEach { song ->
             val name = song.name.removeSuffix(".mix.wav")
             val (left, right) = readWav(song)
             val analyzer = SpectralAnalyzer(44100)
             val n = analyzer.size
-            val stream = model?.let { SoundStream(it) }
+            val stream = newModel()?.let { SoundStream(it) }
             val frames = ArrayList<SpectralFrame>()
             val feat = ByteArrayOutputStream()
             val featBuf = ByteBuffer.allocate(SpectralAnalyzer.FEATURES * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -67,21 +82,24 @@ class GlyphEval {
                 end += analyzer.hop
             }
             // Per hop, little-endian float32, FEATURES each; hop i is centred at (i * HOP + n / 2) samples
-            File(dir, "$name.feat.bin").writeBytes(feat.toByteArray())
-            if (name.contains("+") || model == null) continue
+            File(dir, "$name.feat.bin.tmp").also { it.writeBytes(feat.toByteArray()) }.renameTo(File(dir, "$name.feat.bin"))
+            if (name.contains("+") || model == null || featOnly) {
+                println("GlyphEval features ${done.incrementAndGet()}/${songs.size} $name")
+                return@forEach
+            }
             val lrc = File(dir, "$name.lrc").takeIf { it.exists() }?.let { LyricsParser.parse(it.readText()).orEmpty() }
             for ((tag, tuning) in listOf("" to GlyphKeys.Tuning()) + sweep) {
                 File(dir, "$name.glyph$tag.csv").writeText(lights(frames, n, null, tuning))
                 if (lrc != null) File(dir, "$name.glyph-lyrics$tag.csv").writeText(lights(frames, n, lrc, tuning))
             }
             println("GlyphEval $name: ${frames.size / 3} frames")
-        }
+        } }.get() } finally { pool.shutdown() }
     }
 
     private fun lights(frames: List<SpectralFrame>, n: Int, lyrics: List<LyricLine>?, tuning: GlyphKeys.Tuning): String {
         val keys = GlyphKeys(36, tuning)
         val hopMs = SpectralAnalyzer.HOP * 1000.0 / 44100
-        val out = StringBuilder("t_ms,beat,words,notes,voice,drum,note,sung,bpm\n")
+        val out = StringBuilder("t_ms,beat,words,notes,voice,drum,note,sung,bpm,kick\n")
         var previous = 0L
         frames.chunked(3).forEachIndexed { i, chunk ->
             // A light frame is "now": the centre of its newest hop's window reaching the speaker
@@ -92,7 +110,7 @@ class GlyphEval {
             val z = keys.step(f, tMs, hint)
             fun lit(r: IntRange) = r.maxOf { z[it] } / 4095f
             out.append("$tMs,${lit(keys.keys.beat)},${lit(keys.keys.words)},${lit(keys.keys.notes)},")
-                .append("${f.voice},${f.drum},${f.note},${f.sung},${keys.bpm.toInt()}\n")
+                .append("${f.voice},${f.drum},${f.note},${f.sung},${keys.bpm.toInt()},${f.kick}\n")
         }
         return out.toString()
     }

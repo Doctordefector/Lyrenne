@@ -126,7 +126,7 @@ class BeatTracker {
             mean += c
         }
         mean /= n
-        if (mean < 0.005) { confidence = 0.0; return }
+        if (mean < SILENT_MEAN) { confidence = 0.0; return }
         val smooth = DoubleArray(n) { k -> env[k] + 0.5 * ((if (k > 0) env[k - 1] else 0.0) + (if (k < n - 1) env[k + 1] else 0.0)) }
         val e = DoubleArray(n) { smooth[it] - 2 * mean }
         for (lag in 0..MAX_LAG + 1) {
@@ -216,6 +216,11 @@ class BeatTracker {
 
     companion object {
         const val GRID_MS = 10L
+        /**
+         * Average accent per slot under which the window counts as silence. GlyphKeys feeds the
+         * accent's rise, sparse impulses, so a clear strum every 600 ms averages about 0.004.
+         */
+        const val SILENT_MEAN = 0.001
         const val WINDOW_MS = 8_000L
         const val TEMPO_EVERY_MS = 500L
         const val MIN_BPM = 60.0

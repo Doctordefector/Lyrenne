@@ -1442,7 +1442,7 @@ fun SettingsScreen(
                             onDismissRequest = { showEasterEgg = false },
                             text = {
                                 Text(
-                                    "Half of Hanko",
+                                    "Citizenship <3",
                                     style = MaterialTheme.typography.titleMedium,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()

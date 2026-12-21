@@ -57,10 +57,25 @@ jobs:
       - name: Smoke test the DMG
         run: bash packaging/macos/smoke.sh dist/*.dmg
 
+      # The in-app updater on macOS downloads this DMG and swaps Lyrenne.app, so it needs a .sig
+      # like the ZIP. Release runs only; the caller passes the secret with secrets: inherit.
+      - name: Sign DMG
+        if: inputs.release
+        env:
+          KEY: ${{ secrets.LYRENNE_SIGNING_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" > "$RUNNER_TEMP/update-signing.key"
+            for f in dist/*.dmg; do
+              ./gradlew :desktop:signPortableZip "-PsignZip=$PWD/$f" "-PupdateSigningKey=$RUNNER_TEMP/update-signing.key"
+            done
+            rm "$RUNNER_TEMP/update-signing.key"
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: dist/*.dmg*
 
       # Logs and a screenshot of the running app, for looking at a Mac build without a Mac.
       # Not in release runs. release.yml only attaches release-* artifacts, but the logs are noise there.

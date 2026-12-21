@@ -1203,6 +1203,22 @@ Created in `Main.kt`, drawn by `ui/components/FloatingPlayer.kt`. Three things t
 To screenshot it, capture with `CAPTUREBLT`. A plain BitBlt (and `Graphics.CopyFromScreen`) skips
 layered windows, so the disc is invisible in the capture while being perfectly visible on screen.
 
+**Since 2.27 it is drawn as a record** (`FloatingDisc`, stateless, so `FloatingPlayerSnapshot`
+renders it with `-Psnapshots`; drop square covers in `build/snapshots/covers/<name>.jpg` to see real
+art). Chosen with the user over several rounds; what they rejected matters as much:
+- The cover is the centre label and turns (12 s a turn, 30 fps, read only in `graphicsLayer`). Title
+  and artist run round the grooves (`CurvedText`, Skia RSXform per glyph) in **Barlow Condensed**
+  (OFL, `resources/fonts` with its licence), shrinking to 85% and then scrolling as a marquee when too
+  long. A missing glyph (Japanese...) falls back to a system font for that line.
+- A wash of the cover's hues (`StagePalette`, made vivid by `vivid()`, theme primary for grey covers)
+  sweeps round the vinyl. The rim is the exact progress.
+- A small chrome **tonearm** (`Tonearm`) pivots on the rim at lower right; its needle moves inward
+  with progress, and it swings off on hover. An earlier big arm with its pivot in the window corner
+  was rejected as too large and cheap-looking.
+- Hover darkens only the grooves; the cover stays visible and play/pause is **smoked glass on the
+  cover** (`Modifier.glass`). Rejected: a solid accent button (covers the art), a glossy 3D button
+  (looked cheap), and grouping the controls in a capsule.
+
 ## Tray panel and quitting
 
 The right-click tray panel (`ui/components/TrayPanel.kt`, its window in `Main.kt`) lagged and Quit
@@ -1827,9 +1843,14 @@ release job attaches every artifact of the run.
   is laid out by hand in JNA memory (`_NSConcreteGlobalBlock`, `BLOCK_IS_GLOBAL`, a JNA callback as
   its function). Its `CGSize` argument is two doubles, which both ABIs pass like two double
   arguments. `MacNowPlayingE2ETest` and the smoke test read all of it back.
-- **Updater**: never self-updates (`canSelfUpdate` is false; replacing the app in place would break
-  the signature) and never reaches the PowerShell path. The update card's button reads Download and
-  opens the release page.
+- **Updater** (since 2.27): swaps the whole `Lyrenne.app`, never files inside it, so the new
+  bundle keeps its own intact ad-hoc signature. The DMG for `os.arch` is downloaded, checked against
+  its `.sig` (CI signs DMGs in `macos.yml` on release runs), mounted with `hdiutil`, copied with
+  `ditto` to a hidden `.Lyrenne-update.app` beside the bundle and `codesign --verify`'d. On Restart a
+  detached `sh` script waits for the pid, renames the old bundle aside, moves the new one in (puts the
+  old back on failure) and `open`s it. Nothing downloaded by the JVM is quarantined, so Gatekeeper
+  stays quiet. Only from a writable bundle: a dev run, the mounted DMG (`/Volumes/`) and an App
+  Translocation copy get a hint instead (`UpdateRoute.decideMac`). `MacUpdateTest` runs the script.
 - **Not on macOS**: bundled ffmpeg (car export looks on PATH and in Homebrew's two prefixes), the
   Windows media identity, SleepGuard, MPRIS.
 - **`--smoke-play <files>`** (`SmokeTest.kt`): plays local files through libvlc with no window and
@@ -1909,7 +1930,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.26.7 (full release. Before it, macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published)
+- **Current version**: v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

@@ -197,10 +197,11 @@ jobs:
           path: dist/
 
   # The DMGs for Apple Silicon and Intel, built, signed ad hoc and smoke-tested by macos.yml.
-  # No .sig: the macOS app never updates itself, it links the release page.
+  # Each DMG gets a .sig: the macOS app updates itself from it (AutoUpdater.stageMacBundle).
   macos:
     needs: version
     uses: ./.github/workflows/macos.yml
+    secrets: inherit
     with:
       release: true
 

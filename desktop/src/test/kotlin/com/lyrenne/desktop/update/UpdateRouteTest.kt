@@ -38,6 +38,20 @@ class UpdateRouteTest {
         assertEquals(UpdateRoute(false, UpdateRoute.PACKAGE_HINT), linux())
         assertEquals(UpdateRoute(false, UpdateRoute.PACKAGE_HINT), linux(env = mapOf("APPIMAGE" to "")))
     }
+
+    @Test fun `mac bundle in applications updates itself`() {
+        assertEquals(UpdateRoute(true, ""), UpdateRoute.decideMac("/Applications/Lyrenne.app", writable = true))
+    }
+
+    @Test fun `mac copies that cannot be swapped say why`() {
+        assertEquals(UpdateRoute.MAC_DEV_HINT, UpdateRoute.decideMac(null, writable = true).hint)
+        assertEquals(UpdateRoute.MAC_DMG_HINT, UpdateRoute.decideMac("/Volumes/Lyrenne/Lyrenne.app", writable = true).hint)
+        assertEquals(
+            UpdateRoute.MAC_TRANSLOCATED_HINT,
+            UpdateRoute.decideMac("/private/var/folders/x/T/AppTranslocation/ABC/d/Lyrenne.app", writable = true).hint
+        )
+        assertEquals(UpdateRoute.MAC_READ_ONLY_HINT, UpdateRoute.decideMac("/Applications/Lyrenne.app", writable = false).hint)
+    }
 }
 
 /** Releases carry packages for two architectures; the updater must take this machine's. */

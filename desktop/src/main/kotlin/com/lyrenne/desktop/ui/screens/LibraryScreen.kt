@@ -15,6 +15,8 @@ import com.lyrenne.desktop.ui.components.TrackRow
 import com.lyrenne.desktop.ui.components.CollapsibleSearchField
 import com.lyrenne.desktop.ui.components.Tip
 import com.lyrenne.desktop.ui.components.ConfirmDialog
+import com.lyrenne.desktop.ui.components.label
+import com.lyrenne.desktop.ui.components.removal
 import com.lyrenne.desktop.ui.theme.selectedChipColors
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.background
@@ -865,18 +867,7 @@ private fun PlaylistsTab(
             var localSongCount by remember(playlist.id) { mutableStateOf<Int?>(null) }
 
             if (confirmDelete) {
-                ConfirmDialog(
-                    title = "Delete playlist?",
-                    text = "\"${playlist.name}\" is deleted here and on YouTube. The songs stay in your library.",
-                    confirmLabel = "Delete",
-                    onConfirm = {
-                        scope.launch(Dispatchers.IO) {
-                            DatabaseHelper.deletePlaylist(playlist.id)
-                            YouTubeWrites.deletePlaylist(playlist.id)
-                        }
-                    },
-                    onDismiss = { confirmDelete = false }
-                )
+                com.lyrenne.desktop.ui.components.DeletePlaylistDialog(playlist, onDismiss = { confirmDelete = false })
             }
 
             if (isLocal) {
@@ -914,7 +905,8 @@ private fun PlaylistsTab(
                     }
                 },
                 trailingContent = {
-                    if (isLocal) {
+                    // Every playlist but the ones YouTube makes itself
+                    playlist.removal()?.let { removal ->
                         Box {
                             Tip("More options") {
                                 IconButton(onClick = { showMenu = true }) {
@@ -923,7 +915,7 @@ private fun PlaylistsTab(
                             }
                             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showMenu = false
                                         confirmDelete = true

@@ -75,9 +75,9 @@ object LibrarySync {
         val authState = AuthManager.authState.value
         // Signed out is a normal state, not a failure: Library shows a sign-in prompt for it.
         if (!authState.isLoggedIn) { Timber.i("Sync: skipped, signed out"); return }
-        // The channel handle (public) tells accounts apart in a log someone sends, and a missing one
-        // means this Google account has no YouTube channel, which YouTube needs before playlists.
-        val channel = authState.accountInfo?.channelHandle?.takeIf { it.isNotBlank() } ?: "no YouTube channel"
+        // The channel handle (public) tells accounts apart in a log someone sends. A missing one often
+        // means no YouTube channel, but also shows when the account details could not be loaded.
+        val channel = authState.accountInfo?.channelHandle?.takeIf { it.isNotBlank() } ?: "no channel handle known"
         Timber.i("Sync: started (${if (full) "full" else "quick"}), $channel")
 
         syncJob = scope.launch {
@@ -145,7 +145,7 @@ object LibrarySync {
                     }
 
                     playlists.forEach { playlist ->
-                        savePlaylistToDatabase(playlist, now = now)
+                        if (!YouTubeWrites.playlistRemovedRecently(playlist.id)) savePlaylistToDatabase(playlist, now = now)
                     }
 
                     // Phase 3: remove what the remote no longer has, so unliking a song or
@@ -480,14 +480,22 @@ object LibrarySync {
 
     /**
      * Playlists created inside Metrolist must survive untouched. They are identified by having
-     * no browseId — [DatabaseHelper.createPlaylist] passes `browseId = null` — and no
-     * bookmarkedAt either, so both have to hold before anything is dropped.
+     * no browseId: [DatabaseHelper.createLocalPlaylist] passes `browseId = null`. A row with a
+     * browseId but no bookmark is a leftover from before 2.27.6 and goes too.
      */
     private fun prunePlaylists(remote: List<PlaylistItem>) {
         val remoteIds = remote.mapTo(HashSet()) { it.id }
+        val justMade = LocalDateTime.now().minusMinutes(5).toString()
         val stale = DatabaseHelper.getAllPlaylistsOnce()
-            .filter { it.browseId != null && it.bookmarkedAt != null && it.id !in remoteIds }
-        stale.forEach { DatabaseHelper.updatePlaylistBookmarked(it.id, false) }
+            .filter { it.browseId != null && it.id !in remoteIds }
+            // One made moments ago may not be in YouTube's listing yet. ISO text, so it sorts by time.
+            .filter { (it.createdAt ?: "") < justMade }
+        // The row goes, not only its bookmark: Library lists every row, so a playlist deleted on
+        // YouTube stayed there for good. If it ever comes back on YouTube, the next sync adds it again.
+        stale.forEach {
+            DatabaseHelper.clearPlaylistSongs(it.id)
+            DatabaseHelper.deletePlaylist(it.id)
+        }
         if (stale.isNotEmpty()) Timber.i("Sync: removed ${stale.size} playlists")
     }
 

@@ -116,9 +116,44 @@ object YouTubeWrites {
         push("rename playlist") { YouTube.renamePlaylist(playlistId, name) }
     }
 
-    fun deletePlaylist(playlistId: String) {
-        if (!isRemote(playlistId)) return
-        push("delete playlist") { YouTube.deletePlaylist(playlistId) }
+    /** When a playlist was removed here. YouTube's listing can still carry it for a little while. */
+    private val removedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** True for two minutes after [removePlaylist], so a sync does not bring the playlist straight back. */
+    fun playlistRemovedRecently(id: String) =
+        removedAt[id]?.let { System.currentTimeMillis() - it < 120_000 } == true
+
+    /**
+     * Delete a playlist, or take someone else's out of the library (see [playlistRemoval]).
+     * YouTube goes first and the local row only goes once it agreed: the other way round, a refusal
+     * looked like a delete until the next sync brought the playlist back.
+     */
+    fun removePlaylist(playlist: com.lyrenne.desktop.db.Playlist) {
+        val removal = playlistRemoval(playlist.id, playlist.browseId, playlist.bookmarkedAt, playlist.isEditable != 0L) ?: return
+        scope.launch {
+            if (removal != PlaylistRemoval.LOCAL) {
+                if (!isLoggedIn) {
+                    _lastError.value = "Sign in to remove \"${playlist.name}\" from your YouTube account."
+                    return@launch
+                }
+                val result = if (removal == PlaylistRemoval.DELETE_OWN) YouTube.deletePlaylist(playlist.id)
+                    else YouTube.likePlaylist(playlist.id, false)
+                val failure = result.exceptionOrNull()
+                // 404: already gone on YouTube, which is what was asked for.
+                val gone = (failure as? io.ktor.client.plugins.ClientRequestException)?.response?.status?.value == 404
+                if (failure != null && !gone) {
+                    Timber.w("Remove playlist failed ($removal): ${failure.message}")
+                    _lastError.value = "YouTube didn't remove \"${playlist.name}\", so it is still here: ${failure.message?.take(120)}"
+                    return@launch
+                }
+                removedAt[playlist.id] = System.currentTimeMillis()
+            }
+            DatabaseHelper.transaction {
+                DatabaseHelper.clearPlaylistSongs(playlist.id)
+                DatabaseHelper.deletePlaylist(playlist.id)
+            }
+            Timber.i("Remove playlist ok ($removal)")
+        }
     }
 
     /**
@@ -237,6 +272,24 @@ object YouTubeWrites {
                 PushResult(remoteId, songs.size, refused)
             }
         }
+}
+
+/** What removing a playlist does. */
+enum class PlaylistRemoval {
+    /** Only a row in Lyrenne: made here, or no longer in the YouTube library. */
+    LOCAL,
+    /** The user's own YouTube playlist: deleted there too. */
+    DELETE_OWN,
+    /** Someone else's playlist saved to the library: unsaved, never deleted. */
+    REMOVE_SAVED,
+}
+
+/** Null for the playlists YouTube makes itself (Liked Music, Episodes for Later, Sounds from Shorts). */
+fun playlistRemoval(id: String, browseId: String?, bookmarkedAt: String?, isEditable: Boolean): PlaylistRemoval? = when {
+    id.removePrefix("VL") in setOf("LM", "SE", "SS") -> null
+    browseId == null || bookmarkedAt == null -> PlaylistRemoval.LOCAL
+    isEditable -> PlaylistRemoval.DELETE_OWN
+    else -> PlaylistRemoval.REMOVE_SAVED
 }
 
 /** Like or unlike locally and on YouTube. The song may not be in the library yet, so add it first. */

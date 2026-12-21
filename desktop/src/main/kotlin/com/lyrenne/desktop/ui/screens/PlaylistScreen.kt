@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.label
+import com.lyrenne.desktop.ui.components.removal
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.SkeletonRows
@@ -72,6 +74,13 @@ fun PlaylistScreen(
     // rememberSaveable: App keeps this screen's state while it is under another on the back
     // stack, so going back restores the page and scroll position instead of refetching.
     var playlistPage by rememberSaveable { mutableStateOf<PlaylistPage?>(null) }
+    val savedPlaylist by remember(playlistId) {
+        com.lyrenne.desktop.db.DatabaseHelper.getPlaylistById(playlistId.removePrefix("VL"))
+    }.collectAsState(initial = null)
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) savedPlaylist?.let {
+        com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { confirmDelete = false })
+    }
     var allSongs by rememberSaveable { mutableStateOf<List<SongItem>>(emptyList()) }
     var isLoading by rememberSaveable { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
@@ -251,6 +260,15 @@ fun PlaylistScreen(
                                         }
                                     }
                                 )
+                                // Only for a playlist that is in the library
+                                savedPlaylist?.removal()?.let { removal ->
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = { close(); confirmDelete = true }
+                                    )
+                                }
                             }
                         )
                     }

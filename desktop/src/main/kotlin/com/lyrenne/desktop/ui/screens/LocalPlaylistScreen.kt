@@ -101,19 +101,9 @@ fun LocalPlaylistScreen(
     }
 
     if (showDeleteDialog) {
-        ConfirmDialog(
-            title = "Delete playlist?",
-            text = "\"${playlist?.name}\" is deleted here and on YouTube. The songs stay in your library.",
-            confirmLabel = "Delete",
-            onConfirm = {
-                scope.launch(Dispatchers.IO) {
-                    DatabaseHelper.deletePlaylist(playlistId)
-                    YouTubeWrites.deletePlaylist(playlistId)
-                }
-                onBack()
-            },
-            onDismiss = { showDeleteDialog = false }
-        )
+        playlist?.let {
+            com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { showDeleteDialog = false })
+        }
     }
 
     val listState = rememberLazyListState()

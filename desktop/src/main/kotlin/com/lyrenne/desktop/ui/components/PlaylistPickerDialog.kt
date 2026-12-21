@@ -71,10 +71,11 @@ fun PlaylistPickerDialog(
                             IconButton(
                                 onClick = {
                                     if (newName.isNotBlank()) {
+                                        val name = newName.trim() // read before anything can clear it
                                         scope.launch {
                                             // Creates the playlist on YouTube first when signed in,
                                             // so the song added next has somewhere to mirror to.
-                                            val id = YouTubeWrites.createPlaylist(newName.trim())
+                                            val id = YouTubeWrites.createPlaylist(name)
                                             addToPlaylist(id)
                                         }
                                     }

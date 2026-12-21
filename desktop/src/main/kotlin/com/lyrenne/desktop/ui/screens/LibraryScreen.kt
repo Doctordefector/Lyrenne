@@ -770,8 +770,11 @@ private fun PlaylistsTab(
                 TextButton(
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
+                            // Read the name now: the field is cleared on the next line, before the
+                            // coroutine runs, and reading it inside sent YouTube an empty title (400).
+                            val name = newPlaylistName.trim()
                             scope.launch(Dispatchers.IO) {
-                                YouTubeWrites.createPlaylist(newPlaylistName.trim())
+                                YouTubeWrites.createPlaylist(name)
                             }
                             newPlaylistName = ""
                             showCreateDialog = false

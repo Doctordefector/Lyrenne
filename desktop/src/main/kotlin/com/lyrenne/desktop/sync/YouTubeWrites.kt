@@ -124,7 +124,9 @@ object YouTubeWrites {
      * Create a playlist, on YouTube when signed in so later edits can mirror, and insert it
      * locally either way. Returns the id to use locally.
      */
-    suspend fun createPlaylist(name: String): String {
+    suspend fun createPlaylist(requested: String): String {
+        // YouTube refuses an empty title outright, and a nameless playlist is useless here too.
+        val name = requested.trim().ifBlank { "New playlist" }
         if (isLoggedIn) {
             val remoteId = withContext(Dispatchers.IO) {
                 runCatching { YouTube.createPlaylist(name) }

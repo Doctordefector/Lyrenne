@@ -215,6 +215,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 |------|--------|
 | Thumbnails.kt, ThumbnailRenderer.kt | Thumbnail fields carry empty defaults so a tile with no artwork (e.g. an empty playlist in the library grid) decodes instead of aborting the whole browse response with a MissingFieldException (issue #2). Re-apply after every upstream sync |
 | InnerTube.player, YouTube.player | `anonymous` + `anonymousVisitorData`: a player request with no cookie, no `onBehalfOfUser` and a visitor ID of its own, sent while signed in. When every client refuses the signed-in session, `DesktopPlayer.getStreamUrl` and `DownloadManager.getStreamInfo` run the chain once more this way, with `AuthManager.anonymousVisitorData()` (fetched without cookies, cached). A real Mac (2026-12) had one session refused by every client (VISIONOS `400 FAILED_PRECONDITION`, ANDROID_VR bot check, the rest 403) while signed out played. VISIONOS sends no cookie at all, only the visitor ID. `StreamResolutionSmokeTest.refusedSessionFallsBackToSignedOut` checks the second pass live. Re-apply after every upstream sync |
+| InnerTube.onBehalfOfUserRejected, withRetry | Since 2026-12 YouTube answers `400 INVALID_ARGUMENT` to playlist writes (create, add, rename) whose context carries `onBehalfOfUser` for an ordinary account; the same request without it succeeds (checked live). Every request goes out with it until one is refused that way, then `withRetry` retries once without it and leaves it out for the session (reset when `dataSyncId` changes, so a brand account is asked again). Re-apply after every upstream sync |
 | InnerTube.browse, YouTube.playlist / playlistContinuation | `anonymous` flag sends a browse signed out even when `useLoginForBrowse` is on. The owner's view of a playlist with voting on stops at 100 songs with no next-page token, the signed-out view pages normally (issue #20), so `loadPlaylistFirstPage` (PlaylistScreen.kt) pages that case signed out. Re-apply after every upstream sync |
 
 ### Build
@@ -1930,7 +1931,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

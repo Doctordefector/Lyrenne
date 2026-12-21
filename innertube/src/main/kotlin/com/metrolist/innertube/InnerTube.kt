@@ -48,6 +48,24 @@ class InnerTube {
     )
     var visitorData: String? = null
     var dataSyncId: String? = null
+        set(value) {
+            // Another account may be one that needs it (a brand account): ask again.
+            if (value != field) onBehalfOfUserRejected = false
+            field = value
+        }
+
+    /**
+     * Lyrenne patch, re-apply after an upstream sync. Since December 2026 YouTube answers
+     * `400 INVALID_ARGUMENT` to playlist writes (create, add, rename) whose context carries
+     * `onBehalfOfUser` for an ordinary account, while the same request without it succeeds
+     * (checked against the live API). Brand accounts may still need it, so it is sent until
+     * YouTube rejects a request carrying it, then left out for the rest of the session.
+     */
+    @Volatile
+    var onBehalfOfUserRejected = false
+
+    /** The `onBehalfOfUser` to send: [dataSyncId] until YouTube has refused it once. */
+    private val onBehalf: String? get() = if (onBehalfOfUserRejected) null else dataSyncId
     var authUser: String = "0"
         set(value) {
             field = value.filter(Char::isDigit).ifBlank { "0" }
@@ -197,6 +215,13 @@ class InnerTube {
         while (true) {
             try {
                 return block()
+            } catch (e: ClientRequestException) {
+                // See onBehalfOfUserRejected: one retry without the field, then never again.
+                if (e.response.status != HttpStatusCode.BadRequest || onBehalf == null) throw e
+                val text = runCatching { e.response.bodyAsText() }.getOrDefault("")
+                if ("INVALID_ARGUMENT" !in text) throw e
+                onBehalfOfUserRejected = true
+                return block()
             } catch (e: IOException) {
                 attempt++
                 if (attempt >= maxAttempts) throw e
@@ -246,7 +271,7 @@ class InnerTube {
             ytClient(client, setLogin = !anonymous, visitor = visitor)
             setBody(
                 PlayerBody(
-                    context = client.toContext(locale, visitor, if (anonymous) null else dataSyncId).let {
+                    context = client.toContext(locale, visitor, if (anonymous) null else onBehalf).let {
                         if (client.isEmbedded) {
                             it.copy(
                                 thirdParty = Context.ThirdParty(
@@ -307,7 +332,7 @@ class InnerTube {
                     context = client.toContext(
                         locale,
                         visitorData,
-                        if (login) dataSyncId else null
+                        if (login) onBehalf else null
                     ),
                     browseId = browseId,
                     params = params,
@@ -330,7 +355,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 NextBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     videoId = videoId,
                     playlistId = playlistId,
                     playlistSetVideoId = playlistSetVideoId,
@@ -350,7 +375,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 FeedbackBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     feedbackTokens = tokens
                 )
             )
@@ -414,7 +439,7 @@ class InnerTube {
     suspend fun accountMenu(client: YouTubeClient) = withRetry {
         httpClient.post("account/account_menu") {
             ytClient(client, setLogin = true)
-            setBody(AccountMenuBody(client.toContext(locale, visitorData, dataSyncId)))
+            setBody(AccountMenuBody(client.toContext(locale, visitorData, onBehalf)))
         }
     }
 
@@ -440,7 +465,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     target = LikeBody.Target.video(videoId)
                 )
             )
@@ -455,7 +480,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     target = LikeBody.Target.video(videoId)
                 )
             )
@@ -471,7 +496,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     channelIds = listOf(channelId),
                     params = params
                 )
@@ -488,7 +513,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     channelIds = listOf(channelId),
                     params = params
                 )
@@ -504,7 +529,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     target = LikeBody.Target.playlist(playlistId)
                 )
             )
@@ -519,7 +544,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     target = LikeBody.Target.playlist(playlistId)
                 )
             )
@@ -535,7 +560,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action.AddVideoAction(addedVideoId = videoId)
@@ -554,7 +579,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action.AddPlaylistAction(addedFullListId = addPlaylistId)
@@ -574,7 +599,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action.RemoveVideoAction(
@@ -597,7 +622,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId,
                     actions = listOf(
                         Action.MoveVideoAction(
@@ -618,7 +643,7 @@ class InnerTube {
             ytClient(client, true)
             setBody(
                 CreatePlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     title = title
                 )
             )
@@ -634,7 +659,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId,
                     actions = listOf(
                         Action.RenamePlaylistAction(
@@ -686,7 +711,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId,
                     actions = listOf(
                         Action.SetCustomThumbnailAction(
@@ -708,7 +733,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId,
                     actions = listOf(
                         Action.RemoveCustomThumbnailAction()
@@ -727,7 +752,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 PlaylistDeleteBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, onBehalf),
                     playlistId = playlistId
                 )
             )

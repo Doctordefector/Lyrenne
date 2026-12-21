@@ -137,11 +137,6 @@ private fun loadResourceImage(name: String): java.awt.image.BufferedImage? = try
 }
 
 fun main(args: Array<String>) {
-    // macOS: YouTube ties a stream URL to the address that asked for it. The JVM asks over IPv4
-    // by default while VLC follows the system and connects over IPv6 where the network has it, so
-    // every URL that passed the JVM's check got HTTP 403 in VLC (a real Mac, 2026-12). "system"
-    // makes the JVM use the same order the OS gives VLC. Must run before anything resolves a host.
-    if (Platform.isMac) System.setProperty("java.net.preferIPv6Addresses", "system")
     // Before crash reporting takes stderr: CI reads this check's output from the console.
     if ("--smoke-test" in args) LaunchCheck.run(args)
     val log = installCrashReporting()

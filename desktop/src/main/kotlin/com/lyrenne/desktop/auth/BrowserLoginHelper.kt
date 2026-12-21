@@ -334,6 +334,7 @@ object BrowserLoginHelper {
         // Wait for the browser to close (user closes it after signing in)
         // Check every 2 seconds, timeout after 10 minutes
         var waited = 0
+        var liveRead: CookieExtractResult? = null
         while (process.isAlive && waited < 600) {
             delay(2000)
             waited += 2
@@ -341,7 +342,11 @@ object BrowserLoginHelper {
                 onStatus("Signed in. Closing $browserName...")
                 // The session cookie lands first; give the rest of the sign-in a moment.
                 delay(4000)
-                // SIGTERM: both browsers treat it as a normal quit and flush their cookie store.
+                // Read before closing. Firefox does not quit cleanly on SIGTERM (Mozilla bug
+                // 336193): it dies like a crash, and cookies it had not written yet die with it.
+                // That was the Mac sign-in that never kept its cookies.
+                liveRead = readCookiesFromProfile(browser, prune = false)
+                // SIGTERM: Chromium treats it as a normal quit and flushes its cookie store.
                 process.destroy()
                 withTimeoutOrNull(15_000) { while (process.isAlive) delay(250) }
                 if (process.isAlive) process.destroyForcibly()
@@ -358,7 +363,18 @@ object BrowserLoginHelper {
         delay(1000)
 
         onStatus("Reading cookies...")
-        readCookiesFromProfile(browser)
+        pickRead(readCookiesFromProfile(browser), liveRead)
+    }
+
+    /**
+     * The read after the browser closed holds the most (Chromium flushes on quit), unless the quit
+     * lost cookies, in which case the read taken while it still ran is the one with a session.
+     */
+    private fun pickRead(afterClose: CookieExtractResult, live: CookieExtractResult?): CookieExtractResult {
+        if (afterClose is CookieExtractResult.Success || live !is CookieExtractResult.Success) return afterClose
+        Timber.w("Cookies were lost when the browser closed, using the ones read while it ran")
+        pruneLoginProfile()
+        return live
     }
 
     internal fun launchArgs(browser: LoginBrowser): List<String> = when (browser.kind) {
@@ -402,6 +418,20 @@ object BrowserLoginHelper {
         // Poll every 5 seconds for up to 10 minutes, the same as a fresh launch waits
         for (attempt in 1..120) {
             delay(5000)
+
+            // macOS: closing the window leaves the browser running, so the lock would never clear.
+            // Read while it runs, then close it, as the fresh-launch path does.
+            if (closesBrowserItself && isProfileInUse(browser) && hasYouTubeSession(browser)) {
+                onStatus("Signed in. Closing ${browser.name}...")
+                delay(4000)
+                val live = readCookiesFromProfile(browser, prune = false)
+                if (live is CookieExtractResult.Success) {
+                    closeLoginBrowser()
+                    withTimeoutOrNull(15_000) { while (isProfileInUse(browser)) delay(250) }
+                    pruneLoginProfile()
+                    return live
+                }
+            }
 
             // If the lock is gone, the browser has fully closed
             if (!isProfileInUse(browser)) {
@@ -480,7 +510,7 @@ object BrowserLoginHelper {
         return db.exists() && BrowserCookieExtractor.hasYouTubeSession(db, browser.kind)
     }
 
-    private fun readCookiesFromProfile(browser: LoginBrowser): CookieExtractResult {
+    private fun readCookiesFromProfile(browser: LoginBrowser, prune: Boolean = true): CookieExtractResult {
         val profileDir = browser.profileDir
         val result = if (browser.kind == BrowserKind.FIREFOX) {
             BrowserCookieExtractor.extractFirefoxCookies(profileDir, browser.name)
@@ -505,7 +535,7 @@ object BrowserLoginHelper {
         // Both entry points funnel through here, and only a Success means the cookies are safely
         // in memory. On anything else the profile has to survive, since the poll path calls this
         // repeatedly while the user is still signing in.
-        if (result is CookieExtractResult.Success) pruneLoginProfile()
+        if (prune && result is CookieExtractResult.Success) pruneLoginProfile()
         return result
     }
 }

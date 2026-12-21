@@ -103,6 +103,9 @@ object BrowserCookieExtractor {
         // Linux: a v11 cookie means the keyring was used, i.e. --password-store=basic was dropped.
         // macOS: a v10 cookie neither the mock key nor the Keychain's key opens.
         var keyringBlocked = false
+        // What the rows looked like, for the log: an empty read says nothing about why on its own.
+        var rows = 0
+        val prefixes = sortedMapOf<String, Int>()
         // Asked at most once per read, and only if the mock key fails: this is what prompts.
         val keychainKey by lazy { if (allowKeychain) macKeychainKey(browserName) else null }
         try {
@@ -133,6 +136,9 @@ object BrowserCookieExtractor {
                     }
 
                     val prefix = if (encryptedValue != null && encryptedValue.size >= 3) String(encryptedValue, 0, 3) else null
+                    rows++
+                    val shape = (prefix?.filter { it.isLetterOrDigit() } ?: "plain") + if (value == null) " failed" else ""
+                    prefixes[shape] = (prefixes[shape] ?: 0) + 1
                     if (value == null && prefix == "v20") appBoundBlocked = true
                     if (value == null && masterKey == null && prefix == (if (Platform.isMac) "v10" else "v11")) keyringBlocked = true
 
@@ -151,7 +157,7 @@ object BrowserCookieExtractor {
             deleteCopy(tempDb)
         }
 
-        Timber.i("$browserName: found ${cookieMap.size} cookies (keys: ${cookieMap.keys.take(10)})")
+        Timber.i("$browserName: found ${cookieMap.size} cookies from $rows rows $prefixes (keys: ${cookieMap.keys.take(10)})")
         return ChromiumRead(cookieMap, appBoundBlocked, keyringBlocked)
     }
 
@@ -254,6 +260,10 @@ object BrowserCookieExtractor {
             val shmFile = File(db.absolutePath + "-shm")
             if (walFile.exists()) walFile.copyTo(File(tempDb.absolutePath + "-wal"), overwrite = true)
             if (shmFile.exists()) shmFile.copyTo(File(tempDb.absolutePath + "-shm"), overwrite = true)
+            // A rollback journal copied with the DB makes SQLite roll an unfinished write back.
+            // Without it a copy taken mid-commit reads pages the browser has not committed.
+            val journal = File(db.absolutePath + "-journal")
+            if (journal.exists()) runCatching { journal.copyTo(File(tempDb.absolutePath + "-journal"), overwrite = true) }
             tempDb
         } catch (_: Exception) {
             // Linux has no mandatory locks, so only Windows ever needs the robocopy route.
@@ -272,6 +282,7 @@ object BrowserCookieExtractor {
         tempDb.delete()
         File(tempDb.absolutePath + "-wal").delete()
         File(tempDb.absolutePath + "-shm").delete()
+        File(tempDb.absolutePath + "-journal").delete()
     }
 
     private fun copyLockedFile(source: File, dest: File) {

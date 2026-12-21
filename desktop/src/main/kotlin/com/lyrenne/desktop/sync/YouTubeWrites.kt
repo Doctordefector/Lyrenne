@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -129,7 +130,7 @@ object YouTubeWrites {
                 runCatching { YouTube.createPlaylist(name) }
                     .onFailure {
                         Timber.w("YouTube create playlist failed: ${it.message}")
-                        _lastError.value = "Couldn't create the playlist on YouTube: ${it.message?.take(120)}"
+                        _lastError.value = refusalMessage("the new playlist", it) + " It was saved in Lyrenne; open it and press Put on YouTube to try again."
                     }
                     .getOrNull()
             }
@@ -144,9 +145,67 @@ object YouTubeWrites {
                 return remoteId
             }
         }
-        // Signed out, or YouTube refused — keep it local so the edit isn't lost.
+        // Signed out, or YouTube refused: keep it local so the edit isn't lost.
         return DatabaseHelper.createLocalPlaylist(name)
     }
+
+    /**
+     * Plain words for YouTube refusing a write. A 400/403 on a fresh account is almost always
+     * a Google account that has never been used on YouTube and so has no channel, which YouTube
+     * requires before it lets anyone make a playlist; the message says how to fix that.
+     */
+    fun refusalMessage(what: String, e: Throwable?): String {
+        val m = e?.message.orEmpty()
+        return if ("400" in m || "403" in m || "INVALID_ARGUMENT" in m || "PERMISSION_DENIED" in m)
+            "YouTube didn't accept $what. If this Google account has never been used on YouTube, " +
+                "open music.youtube.com once and create a channel, then try again."
+        else "Couldn't reach YouTube with $what: ${m.take(100)}"
+    }
+
+    data class PushResult(val remoteId: String, val total: Int, val refused: Int)
+
+    /**
+     * Put a Lyrenne-only playlist (an "LP" id: made signed out, imported without the YouTube box,
+     * or made while YouTube was refusing) on YouTube: create it there, add its songs one at a time
+     * in order (concurrent adds land shuffled, and a burst does not look like a person), then swap
+     * the local copy over to the YouTube id so later edits mirror. The local copy is only replaced
+     * once YouTube has the playlist, so a failure leaves everything as it was.
+     */
+    suspend fun pushLocalPlaylist(localId: String, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result<PushResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                check(isLoggedIn) { "Sign in to put playlists on YouTube" }
+                require(!isRemote(localId)) { "This playlist is already on YouTube" }
+                val playlist = DatabaseHelper.getPlaylistById(localId).first() ?: error("Playlist not found")
+                val songs = DatabaseHelper.getSongsForPlaylist(localId).first()
+                val remoteId = runCatching { YouTube.createPlaylist(playlist.name) }.getOrElse { e ->
+                    Timber.w("Put on YouTube: create failed: ${e.message}")
+                    _lastError.value = refusalMessage("the playlist", e)
+                    throw IllegalStateException(refusalMessage("the playlist", e))
+                }
+                var refused = 0
+                songs.forEachIndexed { i, song ->
+                    val r = YouTube.addToPlaylist(remoteId, song.id)
+                    if (r.isFailure) {
+                        if (refused == 0) Timber.w("Put on YouTube: a song was refused: ${r.exceptionOrNull()?.message?.take(200)}")
+                        refused++
+                    }
+                    onProgress(i + 1, songs.size)
+                    kotlinx.coroutines.delay(150)
+                }
+                DatabaseHelper.transaction {
+                    DatabaseHelper.insertPlaylist(
+                        id = remoteId, name = playlist.name, browseId = remoteId, isEditable = true,
+                        bookmarkedAt = java.time.LocalDateTime.now().toString(), thumbnailUrl = playlist.thumbnailUrl
+                    )
+                    songs.forEachIndexed { i, song -> DatabaseHelper.addSongToPlaylist(remoteId, song.id, i) }
+                    DatabaseHelper.clearPlaylistSongs(localId)
+                    DatabaseHelper.deletePlaylist(localId)
+                }
+                Timber.i("Put on YouTube: \"${playlist.name}\" is $remoteId, ${songs.size} songs, $refused refused")
+                PushResult(remoteId, songs.size, refused)
+            }
+        }
 }
 
 /** Like or unlike locally and on YouTube. The song may not be in the library yet, so add it first. */

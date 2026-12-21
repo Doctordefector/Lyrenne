@@ -50,7 +50,8 @@ import kotlinx.coroutines.withContext
 fun LocalPlaylistScreen(
     playlistId: String,
     player: DesktopPlayer,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onReplaced: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val playlist by remember(playlistId) { DatabaseHelper.getPlaylistById(playlistId) }.collectAsState(initial = null)
@@ -140,7 +141,10 @@ fun LocalPlaylistScreen(
                     onShuffle = { scope.launch { player.playQueue(ordered.shuffled()) } },
                     onDownload = { DownloadManager.queueDownloads(ordered, subfolder = playlist?.name) },
                     downloadIds = ordered.map { it.id },
-                    below = { CarExportStatus() },
+                    below = {
+                        CarExportStatus()
+                        if (!YouTubeWrites.isRemote(playlistId)) PutOnYouTubeCard(playlistId, songs.size, onReplaced)
+                    },
                     more = { close ->
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },
@@ -420,4 +424,61 @@ private fun Song.toPlaylistSongInfo(artistNamesMap: Map<String, String>): SongIn
         duration = duration.toInt(),
         thumbnailUrl = thumbnailUrl
     )
+}
+
+
+/**
+ * Shown on a playlist that lives only in Lyrenne (made signed out, imported without the YouTube
+ * box, or made while YouTube refused): one button puts it on the account, songs in order.
+ */
+@Composable
+private fun PutOnYouTubeCard(playlistId: String, songCount: Int, onReplaced: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val signedIn by com.lyrenne.desktop.auth.AuthManager.authState.collectAsState()
+    var progress by remember(playlistId) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var error by remember(playlistId) { mutableStateOf<String?>(null) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Only in Lyrenne", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        progress != null -> "Adding to YouTube: ${progress!!.first} of ${progress!!.second}"
+                        error != null -> error!!
+                        !signedIn.isLoggedIn -> "Sign in to put it on your YouTube account"
+                        else -> "It is not on your YouTube account, so your other devices do not see it"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error != null && progress == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                progress?.let { (done, total) ->
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(progress = { if (total == 0) 1f else done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            com.lyrenne.desktop.ui.components.LyButton(
+                enabled = signedIn.isLoggedIn && progress == null,
+                onClick = {
+                    error = null
+                    progress = 0 to songCount
+                    scope.launch {
+                        YouTubeWrites.pushLocalPlaylist(playlistId) { done, total -> progress = done to total }
+                            .onSuccess { r ->
+                                progress = null
+                                if (r.refused > 0) error = "On YouTube now, but YouTube refused ${r.refused} of ${r.total} songs; they stay in the Lyrenne copy"
+                                onReplaced(r.remoteId)
+                            }
+                            .onFailure { e -> progress = null; error = e.message ?: "YouTube didn't accept it" }
+                    }
+                }
+            ) { Text("Put on YouTube") }
+        }
+    }
 }

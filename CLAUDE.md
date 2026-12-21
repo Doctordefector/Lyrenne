@@ -1616,6 +1616,14 @@ rows under Settings > Backup & Restore (`MoveInSettingsRows`), and two command p
   compared by character bigrams. Above 0.72 is saved as is, 0.45 to 0.72 is highlighted with its
   alternatives, below is "not found". Songs are searched first; videos only when no song scores
   well. `TrackMatcherTest` is the table of awkward cases; add to it before retuning.
+- **"Also create it on YouTube" is on by default since 2.27.3** (the user decided, after an import
+  stayed Lyrenne-only unnoticed). Songs still go up one at a time. When YouTube refuses to create it,
+  the result screen says why in plain words (`YouTubeWrites.refusalMessage`: a fresh Google account
+  with no YouTube channel is the usual cause) and the playlist is kept in Lyrenne.
+- **Put on YouTube**: a Lyrenne-only playlist (`LP` id) shows a card with that button
+  (`PutOnYouTubeCard`, `YouTubeWrites.pushLocalPlaylist`). It creates the playlist, adds the songs in
+  order 150 ms apart, then swaps the local copy to the YouTube id; until YouTube has it, nothing local
+  changes.
 - Matching runs three searches at once and fills rows as they finish. Saving writes the local
   playlist in one transaction first; with "Also create it on YouTube" it then adds songs to the
   new YouTube playlist one at a time, in order, because concurrent adds land shuffled.
@@ -1931,7 +1939,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

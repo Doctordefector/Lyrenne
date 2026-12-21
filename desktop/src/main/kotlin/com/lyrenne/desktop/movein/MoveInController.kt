@@ -47,11 +47,14 @@ data class PlaylistImportState(
     /** One per source track, null while it is still being searched. */
     val matches: List<TrackMatch?> = emptyList(),
     val name: String = "",
-    val createOnYouTube: Boolean = false,
+    /** On by default: someone signed in and moving their music over wants it on their account. */
+    val createOnYouTube: Boolean = true,
     val saved: Int = 0,
     val savedPlaylistId: String? = null,
     val savedRemotely: Boolean = false,
     val remoteFailures: Int = 0,
+    /** YouTube was asked to create the playlist and refused: why, in plain words. */
+    val remoteRefusal: String? = null,
 ) {
     val matchedCount get() = matches.count { it?.chosen != null }
     val doneCount get() = matches.count { it != null }
@@ -325,7 +328,8 @@ object MoveInController {
             _playlist.update {
                 it.copy(
                     phase = PlaylistPhase.SAVED, saved = songs.size, savedPlaylistId = id,
-                    savedRemotely = isRemote, remoteFailures = failures
+                    savedRemotely = isRemote, remoteFailures = failures,
+                    remoteRefusal = if (remote && !isRemote) YouTubeWrites.lastError.value else null
                 )
             }
         }

@@ -472,6 +472,10 @@ object DatabaseHelper {
         queries.deletePlaylist(id)
     }
 
+    fun clearPlaylistSongs(id: String) {
+        queries.clearPlaylistSongs(id)
+    }
+
     /** Create a local (non-YouTube) playlist. Returns the new playlist id. */
     fun createLocalPlaylist(name: String): String {
         val id = "LP" + System.currentTimeMillis()

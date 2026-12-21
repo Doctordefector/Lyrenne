@@ -593,6 +593,17 @@ private fun PlaylistSaved(s: PlaylistImportState, onOpenPlaylist: ((String, Bool
         },
         style = MaterialTheme.typography.bodyLarge
     )
+    s.remoteRefusal?.let { why ->
+        Spacer(Modifier.height(12.dp))
+        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+            Text(
+                why,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
     Spacer(Modifier.height(20.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { MoveInController.close(); MoveInController.openPlaylist() }) { Text("Import another") }

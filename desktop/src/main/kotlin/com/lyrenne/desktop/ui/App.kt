@@ -427,7 +427,9 @@ fun App(player: DesktopPlayer) {
                                     is DetailScreen.LocalPlaylist -> LocalPlaylistScreen(
                                         playlistId = currentDetail.playlistId,
                                         player = player,
-                                        onBack = ::navigateBack
+                                        onBack = ::navigateBack,
+                                        // Put on YouTube gives the playlist its YouTube id: keep showing it under that
+                                        onReplaced = { newId -> detailStack[detailStack.lastIndex] = DetailScreen.LocalPlaylist(newId) }
                                     )
                                     is DetailScreen.AutoPlaylist -> AutoPlaylistScreen(
                                         type = currentDetail.type,

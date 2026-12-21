@@ -1069,13 +1069,14 @@ object YouTube {
                                         !it.text.contains("hour", ignoreCase = true) &&
                                         !it.text.contains("minute", ignoreCase = true)
                                 }?.text,
+                        // getThumbnailUrl reads every renderer variant. A playlist with a custom
+                        // cover sends it in one other than musicThumbnailRenderer, which left the
+                        // header blank while the library tile (already on getThumbnailUrl) showed it.
                         thumbnail =
-                            header?.thumbnail
-                                ?.musicThumbnailRenderer
-                                ?.thumbnail
-                                ?.thumbnails
-                                ?.lastOrNull()
-                                ?.url
+                            header?.thumbnail?.getThumbnailUrl()
+                                ?: base?.musicEditablePlaylistDetailHeaderRenderer
+                                    ?.header?.musicDetailHeaderRenderer?.thumbnail?.getThumbnailUrl()
+                                ?: response.header?.musicDetailHeaderRenderer?.thumbnail?.getThumbnailUrl()
                                 ?: response.header
                                     ?.musicHeaderRenderer
                                     ?.thumbnail

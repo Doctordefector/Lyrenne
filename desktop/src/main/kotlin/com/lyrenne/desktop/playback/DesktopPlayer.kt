@@ -682,6 +682,19 @@ class DesktopPlayer {
     /** The video and client the last stream URL came from, so a URL VLC is refused can skip it. */
     @Volatile private var lastStreamClient: Pair<String, String>? = null
 
+    /**
+     * Which address family YouTube bound the URL to (its `ip=` parameter), for the log only: VLC
+     * connecting over the other family is refused with 403. The address itself is never logged.
+     */
+    private fun boundFamily(url: String): String {
+        val ip = Regex("""[?&]ip=([^&]+)""").find(url)?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        return when {
+            ip == null -> "no ip binding"
+            ':' in ip -> "bound to IPv6"
+            else -> "bound to IPv4"
+        }
+    }
+
     /** [skip]: client names not to ask, because VLC was just refused the URL one of them gave. */
     private suspend fun getStreamUrl(videoId: String, skip: Set<String> = emptySet()): String? {
         return try {
@@ -736,7 +749,7 @@ class DesktopPlayer {
                                 // An OK response can still carry a URL YouTube refuses (issue #17)
                                 val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(streamUrl) }
                                 if (code in 200..299) {
-                                    Timber.i("Stream $videoId via ${client.clientName}")
+                                    Timber.i("Stream $videoId via ${client.clientName} (${boundFamily(streamUrl)})")
                                     _state.value = _state.value.copy(error = null)
                                     lastStreamClient = videoId to client.clientName
                                     return streamUrl

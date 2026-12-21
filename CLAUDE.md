@@ -1939,7 +1939,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

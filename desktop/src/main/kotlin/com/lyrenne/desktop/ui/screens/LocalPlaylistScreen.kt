@@ -433,10 +433,11 @@ private fun Song.toPlaylistSongInfo(artistNamesMap: Map<String, String>): SongIn
  */
 @Composable
 private fun PutOnYouTubeCard(playlistId: String, songCount: Int, onReplaced: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
     val signedIn by com.lyrenne.desktop.auth.AuthManager.authState.collectAsState()
-    var progress by remember(playlistId) { mutableStateOf<Pair<Int, Int>?>(null) }
-    var error by remember(playlistId) { mutableStateOf<String?>(null) }
+    // The push runs in YouTubeWrites, so leaving this page does not stop it, and coming back shows it.
+    val pushes by YouTubeWrites.pushes.collectAsState()
+    val state = pushes[playlistId]
+    LaunchedEffect(state?.result) { state?.result?.let { onReplaced(it.remoteId) } }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(12.dp),
@@ -449,35 +450,26 @@ private fun PutOnYouTubeCard(playlistId: String, songCount: Int, onReplaced: (St
                 Text("Only in Lyrenne", style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
-                        progress != null -> "Adding to YouTube: ${progress!!.first} of ${progress!!.second}"
-                        error != null -> error!!
+                        state?.running == true -> "Adding to YouTube: ${state.done} of ${state.total}. You can leave this page"
+                        state?.error != null -> state.error
                         !signedIn.isLoggedIn -> "Sign in to put it on your YouTube account"
                         else -> "It is not on your YouTube account, so your other devices do not see it"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (error != null && progress == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (state?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                progress?.let { (done, total) ->
+                if (state?.running == true) {
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { if (total == 0) 1f else done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        progress = { if (state.total == 0) 1f else state.done / state.total.toFloat() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
             Spacer(Modifier.width(12.dp))
             com.lyrenne.desktop.ui.components.LyButton(
-                enabled = signedIn.isLoggedIn && progress == null,
-                onClick = {
-                    error = null
-                    progress = 0 to songCount
-                    scope.launch {
-                        YouTubeWrites.pushLocalPlaylist(playlistId) { done, total -> progress = done to total }
-                            .onSuccess { r ->
-                                progress = null
-                                if (r.refused > 0) error = "On YouTube now, but YouTube refused ${r.refused} of ${r.total} songs; they stay in the Lyrenne copy"
-                                onReplaced(r.remoteId)
-                            }
-                            .onFailure { e -> progress = null; error = e.message ?: "YouTube didn't accept it" }
-                    }
-                }
+                enabled = signedIn.isLoggedIn && state?.running != true,
+                onClick = { YouTubeWrites.startPush(playlistId, songCount) }
             ) { Text("Put on YouTube") }
         }
     }

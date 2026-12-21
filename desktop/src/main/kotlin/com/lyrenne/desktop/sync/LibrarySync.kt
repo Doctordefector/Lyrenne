@@ -70,11 +70,15 @@ object LibrarySync {
      * The Sync button asks for full.
      */
     fun syncLibrary(full: Boolean = false) {
-        if (_syncState.value.isSyncing) return
+        if (_syncState.value.isSyncing) { Timber.i("Sync: already running, this request skipped"); return }
 
         val authState = AuthManager.authState.value
         // Signed out is a normal state, not a failure: Library shows a sign-in prompt for it.
-        if (!authState.isLoggedIn) return
+        if (!authState.isLoggedIn) { Timber.i("Sync: skipped, signed out"); return }
+        // The channel handle (public) tells accounts apart in a log someone sends, and a missing one
+        // means this Google account has no YouTube channel, which YouTube needs before playlists.
+        val channel = authState.accountInfo?.channelHandle?.takeIf { it.isNotBlank() } ?: "no YouTube channel"
+        Timber.i("Sync: started (${if (full) "full" else "quick"}), $channel")
 
         syncJob = scope.launch {
             _syncState.value = SyncState(isSyncing = true, progress = "Syncing library...")
@@ -168,6 +172,12 @@ object LibrarySync {
                     isSyncing = false,
                     progress = "Synced ${liked?.total ?: 0} songs, ${albums.size} albums, ${artists.size} artists, ${playlists.size} playlists",
                     error = failures.takeIf { it.isNotEmpty() }?.let { describeFailure(it) }
+                )
+                // Always logged: a sync that found nothing and one that never ran look alike otherwise.
+                Timber.i(
+                    "Sync: done. YouTube sent ${songs.size} liked songs (says ${liked?.total ?: "?"}), " +
+                        "${playlists.size} playlists, ${albums.size} albums, ${artists.size} artists" +
+                        (if (failures.isEmpty()) "" else "; failed: " + failures.entries.joinToString { "${it.key}: ${it.value.message?.take(120)}" })
                 )
 
                 // Clear progress message after delay

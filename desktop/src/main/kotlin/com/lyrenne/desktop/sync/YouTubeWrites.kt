@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -166,6 +167,31 @@ object YouTubeWrites {
 
     data class PushResult(val remoteId: String, val total: Int, val refused: Int)
 
+    /** A Put on YouTube in progress or just finished, by local playlist id. */
+    data class PushState(val done: Int, val total: Int, val result: PushResult? = null, val error: String? = null) {
+        val running get() = result == null && error == null
+    }
+
+    private val _pushes = MutableStateFlow<Map<String, PushState>>(emptyMap())
+    val pushes: StateFlow<Map<String, PushState>> = _pushes.asStateFlow()
+
+    /**
+     * Starts [pushLocalPlaylist] in this object's own scope, not a screen's: leaving the playlist
+     * page cancelled the screen-scoped version halfway (2.27.3), leaving YouTube with part of it.
+     * A second press while one runs does nothing.
+     */
+    fun startPush(localId: String, total: Int) {
+        if (_pushes.value[localId]?.running == true) return
+        _pushes.value = _pushes.value + (localId to PushState(0, total))
+        scope.launch {
+            val r = pushLocalPlaylist(localId) { done, all -> _pushes.value = _pushes.value + (localId to PushState(done, all)) }
+            _pushes.value = _pushes.value + (localId to r.fold(
+                { PushState(it.total, it.total, result = it) },
+                { PushState(0, total, error = it.message ?: "YouTube didn't accept it") }
+            ))
+        }
+    }
+
     /**
      * Put a Lyrenne-only playlist (an "LP" id: made signed out, imported without the YouTube box,
      * or made while YouTube was refusing) on YouTube: create it there, add its songs one at a time
@@ -188,6 +214,9 @@ object YouTubeWrites {
                 var refused = 0
                 songs.forEachIndexed { i, song ->
                     val r = YouTube.addToPlaylist(remoteId, song.id)
+                    // runCatching inside addToPlaylist also catches a cancellation; never count that
+                    // as YouTube refusing a song, and never swap the local copy after one.
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (r.isFailure) {
                         if (refused == 0) Timber.w("Put on YouTube: a song was refused: ${r.exceptionOrNull()?.message?.take(200)}")
                         refused++

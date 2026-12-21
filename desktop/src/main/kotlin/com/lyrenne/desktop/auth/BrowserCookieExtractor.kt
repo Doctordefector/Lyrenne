@@ -107,7 +107,7 @@ object BrowserCookieExtractor {
         var rows = 0
         val prefixes = sortedMapOf<String, Int>()
         // Asked at most once per read, and only if the mock key fails: this is what prompts.
-        val keychainKey by lazy { if (allowKeychain) macKeychainKey(browserName) else null }
+        val keychainKey by lazy { if (allowKeychain) macKeychainKeys(browserName) else null }
         try {
             Class.forName("org.sqlite.JDBC")
             DriverManager.getConnection("jdbc:sqlite:${tempDb.absolutePath}").use { conn ->
@@ -128,8 +128,8 @@ object BrowserCookieExtractor {
                     val value = when {
                         encryptedValue != null && encryptedValue.size > 3 ->
                             if (masterKey != null) decryptCookieValue(encryptedValue, masterKey)
-                            else if (Platform.isMac) decryptCbcV10(encryptedValue, macMockKey)
-                                ?: keychainKey?.let { decryptCbcV10(encryptedValue, it) }
+                            else if (Platform.isMac) decryptMac(encryptedValue, macMockKeys)
+                                ?: keychainKey?.let { decryptMac(encryptedValue, it) }
                             else decryptLinuxV10(encryptedValue)
                         !plainValue.isNullOrBlank() -> plainValue
                         else -> null
@@ -140,7 +140,9 @@ object BrowserCookieExtractor {
                     val shape = (prefix?.filter { it.isLetterOrDigit() } ?: "plain") + if (value == null) " failed" else ""
                     prefixes[shape] = (prefixes[shape] ?: 0) + 1
                     if (value == null && prefix == "v20") appBoundBlocked = true
-                    if (value == null && masterKey == null && prefix == (if (Platform.isMac) "v10" else "v11")) keyringBlocked = true
+                    if (value == null && masterKey == null &&
+                        (if (Platform.isMac) prefix == "v10" || prefix == "v11" else prefix == "v11")
+                    ) keyringBlocked = true
 
                     if (!value.isNullOrBlank()) {
                         val safe = value.filter { it.code >= 0x20 && it.code != 0x7F }
@@ -400,10 +402,25 @@ object BrowserCookieExtractor {
      * Linux Chromium with `--password-store=basic`: AES-128-CBC, IV of 16 spaces, key from
      * PBKDF2-SHA1("peanuts", "saltysalt", 1 iteration). All fixed in Chromium's source.
      */
-    private fun cbcKey(password: String, iterations: Int): ByteArray =
+    private fun cbcKey(password: String, iterations: Int, salt: String = "saltysalt"): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            .generateSecret(PBEKeySpec(password.toCharArray(), "saltysalt".toByteArray(), iterations, 128))
+            .generateSecret(PBEKeySpec(password.toCharArray(), salt.toByteArray(), iterations, 128))
             .encoded
+
+    /**
+     * Chrome on macOS, run with its own --user-data-dir (as the login browser always is), derives its
+     * cookie key with the salt "pepper" instead of "saltysalt" and writes `v11` values
+     * (KeychainKeyProviderUserDataDirProtection). Seen on a real Mac in 2026-12: 41 of 41 cookies
+     * were v11 and none opened. The launch disables the feature; these keys read it if it is on.
+     */
+    internal fun macKeys(password: String): List<ByteArray> =
+        listOf(cbcKey(password, 1003), cbcKey(password, 1003, "pepper"))
+
+    /** A macOS v10 or v11 value under the first of [keys] that opens it. */
+    internal fun decryptMac(encrypted: ByteArray, keys: List<ByteArray>): String? =
+        keys.firstNotNullOfOrNull { decryptCbcV10(encrypted, it, prefixes = MAC_PREFIXES) }
+
+    private val MAC_PREFIXES = setOf("v10", "v11")
 
     private val linuxV10Key: ByteArray by lazy { cbcKey("peanuts", 1) }
 
@@ -412,6 +429,7 @@ object BrowserCookieExtractor {
      * 1003 iterations. Under `--use-mock-keychain` that password is the fixed "mock_password".
      */
     internal val macMockKey: ByteArray by lazy { cbcKey("mock_password", 1003) }
+    internal val macMockKeys: List<ByteArray> by lazy { macKeys("mock_password") }
 
     private fun cbcCipher(mode: Int, key: ByteArray): Cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
         init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(ByteArray(16) { ' '.code.toByte() }))
@@ -419,14 +437,16 @@ object BrowserCookieExtractor {
 
     internal fun decryptLinuxV10(encrypted: ByteArray): String? = decryptCbcV10(encrypted, linuxV10Key)
 
-    internal fun decryptCbcV10(encrypted: ByteArray, key: ByteArray): String? {
-        if (encrypted.size <= 3 || String(encrypted, 0, 3) != "v10") return null
+    internal fun decryptCbcV10(encrypted: ByteArray, key: ByteArray, prefixes: Set<String> = V10): String? {
+        if (encrypted.size <= 3 || String(encrypted, 0, 3) !in prefixes) return null
         return try {
             stripBindingHash(cbcCipher(Cipher.DECRYPT_MODE, key).doFinal(encrypted, 3, encrypted.size - 3))
         } catch (_: Exception) {
             null
         }
     }
+
+    private val V10 = setOf("v10")
 
     /** What Linux Chromium writes for [plain]; the tests build fixtures with it. */
     internal fun encryptLinuxV10(plain: ByteArray): ByteArray = encryptCbcV10(plain, linuxV10Key)
@@ -448,14 +468,14 @@ object BrowserCookieExtractor {
      * The real Safe Storage password, through `security`. macOS shows its own dialog asking
      * whether to allow this, so it is only reached when the mock key did not open a cookie.
      */
-    private fun macKeychainKey(browserName: String): ByteArray? {
+    private fun macKeychainKeys(browserName: String): List<ByteArray>? {
         val service = macSafeStorageService(browserName)
         Timber.i("Mock key did not open $browserName's cookies, asking the Keychain for \"$service\"")
         return try {
             val p = ProcessBuilder("security", "find-generic-password", "-w", "-s", service)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start()
             val password = p.inputStream.bufferedReader().readText().trim()
-            if (p.waitFor() == 0 && password.isNotEmpty()) cbcKey(password, 1003) else null
+            if (p.waitFor() == 0 && password.isNotEmpty()) macKeys(password) else null
         } catch (e: Exception) {
             Timber.w("Keychain read failed: ${e.message}")
             null

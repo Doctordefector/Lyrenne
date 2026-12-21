@@ -402,7 +402,9 @@ object BrowserLoginHelper {
             // the binding is re-proved every few minutes. Copied into credentials.json they cannot
             // be refreshed, and the session died within a day: the "sign in every morning" bug.
             // Unknown feature names are ignored, so listing both spellings is safe.
-            "--disable-features=EnableBoundSessionCredentials,DeviceBoundSessions",
+            // KeychainKeyProviderUserDataDirProtection: Mac Chrome with its own --user-data-dir
+            // otherwise keys its cookies with another salt and writes them as v11 (2026-12).
+            "--disable-features=EnableBoundSessionCredentials,DeviceBoundSessions,KeychainKeyProviderUserDataDirProtection",
             "https://music.youtube.com"
         )
     }

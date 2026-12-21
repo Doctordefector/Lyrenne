@@ -35,12 +35,20 @@ jobs:
 
       # -Pci skips the *SmokeTest classes (real YouTube / OS APIs). LYRENNE_MAC_E2E runs
       # MacBrowserE2ETest against the runner's own Firefox and Chrome.
+      # A release on the Intel runner (GitHub's slowest, 14 of a release's 15 minutes) only builds:
+      # the same commit's tests already ran on both Macs when it was pushed to main.
       - name: Test and build the app
+        if: ${{ !(inputs.release && matrix.arch == 'x64') }}
         env:
           LYRENNE_MAC_E2E: "1"
         run: ./gradlew -Pci :desktop:test :desktop:createDistributable
 
+      - name: Build the app (release, Intel)
+        if: ${{ inputs.release && matrix.arch == 'x64' }}
+        run: ./gradlew -Pci :desktop:createDistributable
+
       - name: Browser sign-in and Now Playing tests ran, not skipped
+        if: ${{ !(inputs.release && matrix.arch == 'x64') }}
         run: |
           R=desktop/build/test-results/test/TEST-com.lyrenne.desktop.auth.MacBrowserE2ETest.xml
           # skipped="1" is the Chrome check on a runner whose Chrome stored no cookies (see MacBrowserE2ETest)

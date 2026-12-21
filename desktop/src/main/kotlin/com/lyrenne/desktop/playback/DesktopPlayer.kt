@@ -701,28 +701,36 @@ class DesktopPlayer {
             // Signed out, nothing else sets the visitor ID most clients now insist on
             com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
             var unchecked: Pair<String, String>? = null
-            // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
-            // clients, and it is the one of those the default chain lacks (issue #22)
-            for (client in fallbackStrategy.resolveClients(ContentHints()) + YouTubeClient.WEB_CREATOR) {
-                if (client.clientName in skip) continue
-                // JVM has no BotGuard for PoTokens, and no login for login-only clients
-                if (client.requirePoToken) continue
-                if (client.loginRequired && YouTube.cookie == null) continue
-                try {
-                    val signatureTimestamp = if (client.useSignatureTimestamp) {
-                        withContext(Dispatchers.IO) { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
-                    } else null
-                    val result = YouTube.player(
-                        videoId,
-                        client = client,
-                        signatureTimestamp = signatureTimestamp
-                    )
-                    val playerResponse = result.getOrNull()
-                    val playability = playerResponse?.playabilityStatus
 
-                    if (playability?.status != "OK") {
-                        Timber.i("Stream $videoId: ${client.clientName} says ${playability?.status ?: result.exceptionOrNull()?.message} ${playability?.reason.orEmpty()}")
-                    } else {
+            // One pass over the clients. Returns a URL that passed its check, else null, keeping
+            // the first refused URL in [unchecked].
+            suspend fun pass(anonymous: Boolean, anonVisitor: String?): String? {
+                val tag = if (anonymous) " (signed out)" else ""
+                // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
+                // clients, and it is the one of those the default chain lacks (issue #22)
+                for (client in fallbackStrategy.resolveClients(ContentHints()) + YouTubeClient.WEB_CREATOR) {
+                    if (client.clientName in skip) continue
+                    // JVM has no BotGuard for PoTokens, and no login for login-only clients
+                    if (client.requirePoToken) continue
+                    if (client.loginRequired && (anonymous || YouTube.cookie == null)) continue
+                    try {
+                        val signatureTimestamp = if (client.useSignatureTimestamp) {
+                            withContext(Dispatchers.IO) { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
+                        } else null
+                        val result = YouTube.player(
+                            videoId,
+                            client = client,
+                            signatureTimestamp = signatureTimestamp,
+                            anonymous = anonymous,
+                            anonymousVisitorData = anonVisitor,
+                        )
+                        val playerResponse = result.getOrNull()
+                        val playability = playerResponse?.playabilityStatus
+
+                        if (playability?.status != "OK") {
+                            Timber.i("Stream $videoId: ${client.clientName}$tag says ${playability?.status ?: result.exceptionOrNull()?.message} ${playability?.reason.orEmpty()}")
+                            continue
+                        }
                         // Get audio stream matching quality preference
                         val targetBitrate = PreferencesManager.preferences.value.audioQuality.bitrate * 1000 // kbps to bps
                         val allAudio = playerResponse.streamingData?.adaptiveFormats
@@ -737,35 +745,52 @@ class DesktopPlayer {
                         val audioFormat = audioFormats
                             ?.minByOrNull { kotlin.math.abs(it.bitrate - targetBitrate) }
                             ?: audioFormats?.maxByOrNull { it.bitrate }
-
-                        if (audioFormat != null) {
-                            // Deobfuscates signatureCipher and the n throttle param (web clients)
-                            val streamUrl = withContext(Dispatchers.IO) {
-                                NewPipeUtils.getStreamUrl(audioFormat, videoId).getOrNull()
-                            }
-                            if (streamUrl.isNullOrEmpty()) {
-                                Timber.i("Stream $videoId: ${client.clientName} gave no audio URL")
-                            } else {
-                                // An OK response can still carry a URL YouTube refuses (issue #17)
-                                val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(streamUrl) }
-                                if (code in 200..299) {
-                                    Timber.i("Stream $videoId via ${client.clientName} (${boundFamily(streamUrl)})")
-                                    _state.value = _state.value.copy(error = null)
-                                    lastStreamClient = videoId to client.clientName
-                                    return streamUrl
-                                }
-                                Timber.i("Stream $videoId: ${client.clientName} stream refused, HTTP ${code ?: "unreachable"}")
-                                if (unchecked == null) unchecked = streamUrl to client.clientName
-                            }
-                        } else {
-                            Timber.i("Stream $videoId: ${client.clientName} gave no audio formats")
+                        if (audioFormat == null) {
+                            Timber.i("Stream $videoId: ${client.clientName}$tag gave no audio formats")
+                            continue
                         }
+                        // Deobfuscates signatureCipher and the n throttle param (web clients)
+                        val streamUrl = withContext(Dispatchers.IO) {
+                            NewPipeUtils.getStreamUrl(audioFormat, videoId).getOrNull()
+                        }
+                        if (streamUrl.isNullOrEmpty()) {
+                            Timber.i("Stream $videoId: ${client.clientName}$tag gave no audio URL")
+                            continue
+                        }
+                        // An OK response can still carry a URL YouTube refuses (issue #17)
+                        val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(streamUrl) }
+                        if (code in 200..299) {
+                            Timber.i("Stream $videoId via ${client.clientName}$tag (${boundFamily(streamUrl)})")
+                            lastStreamClient = videoId to client.clientName
+                            return streamUrl
+                        }
+                        Timber.i("Stream $videoId: ${client.clientName}$tag stream refused, HTTP ${code ?: "unreachable"}")
+                        if (unchecked == null) unchecked = streamUrl to client.clientName
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e // cancellation must propagate, not be treated as a failure
+                    } catch (e: Exception) {
+                        Timber.w("Stream $videoId: ${client.clientName}$tag failed: ${e.message}")
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e // cancellation must propagate, not be treated as a failure
-                } catch (e: Exception) {
-                    Timber.w("Stream $videoId: ${client.clientName} failed: ${e.message}")
-                    continue
+                }
+                return null
+            }
+
+            pass(anonymous = false, anonVisitor = null)?.let {
+                _state.value = _state.value.copy(error = null)
+                return it
+            }
+            // Signed in and every client refused: YouTube can refuse one session its streams while
+            // the same network plays signed out (a real Mac, 2026-12, until it signed in again).
+            // Ask once more as nobody. The library, likes and history stay signed in; only this
+            // song's audio comes without the account, so a song only the account can play still fails.
+            if (YouTube.cookie != null) {
+                val visitor = com.lyrenne.desktop.auth.AuthManager.anonymousVisitorData()
+                if (visitor != null) {
+                    Timber.w("Stream $videoId: every client refused while signed in, trying signed out")
+                    pass(anonymous = true, anonVisitor = visitor)?.let {
+                        _state.value = _state.value.copy(error = null)
+                        return it
+                    }
                 }
             }
 

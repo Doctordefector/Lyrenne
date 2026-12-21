@@ -155,6 +155,7 @@ class InnerTube {
         setLogin: Boolean = false,
         origin: String = YouTubeClient.ORIGIN_YOUTUBE_MUSIC,
         referer: String = YouTubeClient.REFERER_YOUTUBE_MUSIC,
+        visitor: String? = visitorData,
     ) {
         contentType(ContentType.Application.Json)
         headers {
@@ -164,7 +165,7 @@ class InnerTube {
             append("Origin", origin)
             append("X-Origin", origin)
             append("Referer", referer)
-            visitorData?.let { append("X-Goog-Visitor-Id", it) }
+            visitor?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
                 cookie?.let { cookie ->
                     append("cookie", cookie)
@@ -235,12 +236,17 @@ class InnerTube {
         playlistId: String?,
         signatureTimestamp: Int?,
         poToken: String? = null,
+        // Lyrenne: sent signed out even while signed in, with a visitor ID of its own (no cookie,
+        // no account id), for when YouTube refuses the signed-in session its streams.
+        anonymous: Boolean = false,
+        anonymousVisitorData: String? = null,
     ) = withRetry {
         httpClient.post("player") {
-            ytClient(client, setLogin = true)
+            val visitor = if (anonymous) anonymousVisitorData else visitorData
+            ytClient(client, setLogin = !anonymous, visitor = visitor)
             setBody(
                 PlayerBody(
-                    context = client.toContext(locale, visitorData, dataSyncId).let {
+                    context = client.toContext(locale, visitor, if (anonymous) null else dataSyncId).let {
                         if (client.isEmbedded) {
                             it.copy(
                                 thirdParty = Context.ThirdParty(

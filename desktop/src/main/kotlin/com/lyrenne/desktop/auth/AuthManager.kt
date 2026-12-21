@@ -377,6 +377,35 @@ object AuthManager {
         }
     }
 
+    @Volatile private var anonymousVisitor: String? = null
+    @Volatile private var anonymousTriedAt = 0L
+
+    /**
+     * A visitor ID that belongs to no account, for stream requests sent signed out while signed
+     * in (the fallback when YouTube refuses the session its streams). The signed-in visitor ID is
+     * tied to the session, so it is not reused. Fetched once; a failure is retried after a minute.
+     */
+    suspend fun anonymousVisitorData(): String? {
+        if (YouTube.cookie == null) return YouTube.visitorData
+        anonymousVisitor?.let { return it }
+        return visitorLock.withLock {
+            anonymousVisitor ?: run {
+                val now = System.currentTimeMillis()
+                if (now - anonymousTriedAt < 60_000) return@run null
+                anonymousTriedAt = now
+                val id = try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { YouTube.visitorData().getOrNull() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                anonymousVisitor = id
+                id
+            }
+        }
+    }
+
     private fun applyCredentials(credentials: AuthCredentials) {
         YouTube.cookie = credentials.cookie
         YouTube.visitorData = credentials.visitorData.takeIf { it.isNotBlank() }

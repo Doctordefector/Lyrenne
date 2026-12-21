@@ -57,4 +57,29 @@ class StreamResolutionSmokeTest {
         println("tampered URL check: HTTP $refusedCode")
         assertTrue("Check passed a refused URL: HTTP $refusedCode", refusedCode !in 200..299)
     }
+
+    /**
+     * A signed-in session YouTube refuses must not cost playback: the resolver asks again signed
+     * out (a real Mac, 2026-12). A made-up session stands in for the refused one.
+     */
+    @Test
+    fun refusedSessionFallsBackToSignedOut(): Unit = runBlocking {
+        val saved = listOf(YouTube.cookie, YouTube.visitorData, YouTube.dataSyncId)
+        try {
+            YouTube.cookie = "SAPISID=lyrenne-test-invalid; SID=lyrenne-test-invalid; HSID=x; SSID=x; APISID=x"
+            YouTube.dataSyncId = "000000000000000000000"
+            // YouTube will not refuse a made-up session on demand, so the signed-in pass is skipped
+            DownloadManager.refuseSignedInForTest = true
+            val info = DownloadManager.getStreamInfo("dQw4w9WgXcQ")
+            assertTrue("No stream with a refused session (per-client reasons are in the log)", info != null)
+            val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(info!!.baseUrl) }
+            println("fallback stream check: HTTP $code")
+            assertTrue("Fallback stream refused: HTTP $code", code in 200..299)
+        } finally {
+            DownloadManager.refuseSignedInForTest = false
+            YouTube.cookie = saved[0]
+            YouTube.visitorData = saved[1]
+            YouTube.dataSyncId = saved[2]
+        }
+    }
 }

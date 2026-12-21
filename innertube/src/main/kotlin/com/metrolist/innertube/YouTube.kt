@@ -3083,9 +3083,11 @@ object YouTube {
         client: YouTubeClient,
         signatureTimestamp: Int? = null,
         poToken: String? = null,
+        anonymous: Boolean = false,
+        anonymousVisitorData: String? = null,
     ): Result<PlayerResponse> =
         runCatching {
-            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken).body<PlayerResponse>()
+            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken, anonymous, anonymousVisitorData).body<PlayerResponse>()
         }
 
     suspend fun registerPlayback(

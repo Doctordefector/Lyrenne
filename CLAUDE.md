@@ -1930,7 +1930,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

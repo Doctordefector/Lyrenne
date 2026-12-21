@@ -29,6 +29,17 @@ object Platform {
             else java.awt.Desktop.getDesktop().browse(java.net.URI(target))
         }.onFailure { Timber.w("Could not open $target: ${it.message}") }
     }
+
+    /** Show a file selected in Finder / Explorer, or its folder in the Linux file manager. */
+    fun reveal(file: File) {
+        runCatching {
+            when {
+                isMac -> ProcessBuilder("open", "-R", file.absolutePath).start()
+                isWindows -> ProcessBuilder("explorer.exe", "/select,", file.absolutePath).start()
+                else -> open(file.parentFile.absolutePath)
+            }
+        }.onFailure { Timber.w("Could not reveal $file: ${it.message}") }
+    }
 }
 
 /**

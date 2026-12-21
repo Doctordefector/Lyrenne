@@ -63,8 +63,12 @@ private fun logFile(): File {
  *
  * ponytail: truncated per launch rather than rotated — one session's log is what's diagnostic.
  */
+/** This session's log file, for Settings > About > Log (copy it or show it in the file manager). */
+@Volatile internal var currentLogFile: File? = null
+
 internal fun installCrashReporting(): File {
     val log = logFile()
+    currentLogFile = log
     try {
         System.setErr(PrintStream(FileOutputStream(log, false), true))
     } catch (e: Exception) {

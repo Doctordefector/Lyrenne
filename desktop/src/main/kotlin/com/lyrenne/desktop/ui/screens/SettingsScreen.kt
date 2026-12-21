@@ -1467,6 +1467,37 @@ fun SettingsScreen(
                 }
 
                 item {
+                    // The log, from inside the app: copy it into a message, or show the file.
+                    // Read when pressed, so it is this session's log as it stands now.
+                    var copied by remember { mutableStateOf(false) }
+                    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(2000); copied = false } }
+                    val logFile = com.lyrenne.desktop.currentLogFile
+                    SettingsItem(
+                        icon = Icons.Default.Description,
+                        title = "Log",
+                        subtitle = if (copied) "Copied. Paste it into a message to send it"
+                            else "What Lyrenne did this session, for sending when something goes wrong",
+                        trailing = {
+                            Row {
+                                TextButton(
+                                    enabled = logFile != null,
+                                    onClick = {
+                                        val text = runCatching { logFile!!.readText() }.getOrDefault("")
+                                        // A whole session can be long; the end is what explains a problem.
+                                        com.lyrenne.desktop.link.LyrenneLink.copyToClipboard(text.takeLast(200_000))
+                                        copied = true
+                                    }
+                                ) { Text("Copy") }
+                                TextButton(
+                                    enabled = logFile != null,
+                                    onClick = { logFile?.let { com.lyrenne.desktop.Platform.reveal(it) } }
+                                ) { Text(if (com.lyrenne.desktop.Platform.isMac) "Show in Finder" else "Show file") }
+                            }
+                        }
+                    )
+                }
+
+                item {
                     SettingsItem(
                         icon = Icons.Default.Code,
                         title = "Source Code",

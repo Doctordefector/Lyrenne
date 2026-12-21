@@ -304,12 +304,24 @@ object MoveInController {
             if (isRemote) {
                 // One at a time and in order, so the YouTube copy has the same order
                 for ((i, c) in songs.withIndex()) {
-                    val ok = runCatching { YouTube.addToPlaylist(id, c.videoId).getOrThrow() }.isSuccess
-                    if (!ok) failures++
+                    val result = runCatching { YouTube.addToPlaylist(id, c.videoId).getOrThrow() }
+                    if (result.isFailure) {
+                        // The first refusal says why; the rest would only repeat it.
+                        if (failures == 0) Timber.w("Move in: YouTube refused a song: ${result.exceptionOrNull()?.message?.take(200)}")
+                        failures++
+                    }
                     _playlist.update { it.copy(saved = i + 1) }
                     delay(150)
                 }
             }
+            Timber.i(
+                "Move in: saved \"$name\", ${songs.size} songs, " + when {
+                    isRemote -> "on YouTube, $failures refused"
+                    remote -> "Lyrenne only: YouTube would not create the playlist"
+                    !isSignedIn -> "Lyrenne only: signed out"
+                    else -> "Lyrenne only: Also create it on YouTube was off"
+                }
+            )
             _playlist.update {
                 it.copy(
                     phase = PlaylistPhase.SAVED, saved = songs.size, savedPlaylistId = id,

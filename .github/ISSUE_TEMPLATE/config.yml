@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Doctordefector/Lyrenne/discussions
+    about: How do I, could it, look at my setup. Bugs stay here in Issues.
   - name: Troubleshooting
     url: https://github.com/Doctordefector/Lyrenne#troubleshooting
     about: App won't start, "VLC not found", empty library after signing in, car export doing nothing. Check here first, these are the common ones.

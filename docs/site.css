@@ -221,6 +221,11 @@ pre.cmd code { background: none; border: 0; padding: 0; white-space: pre; color:
     box-shadow: 0 40px 80px -40px rgba(0,0,0,.9);
 }
 .shot-frame img { display: block; width: 100%; height: auto; background: #111; }
+.shot-frame video { display: block; width: 100%; height: auto; background: #111; }
+.hero-clip { width: 100%; margin-top: 3rem; }
+.shot-note { margin-top: 1rem; font-size: .82rem; color: var(--faint); }
+.shot-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; max-width: 1100px; margin: 0 auto; }
+.shot-pair img { width: 100%; height: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 14px; border: 1px solid var(--line-strong); }
 .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; max-width: 760px; margin: 3rem auto 0; align-items: start; }
 .wide { max-width: 1000px; margin: 1.25rem auto 0; display: flex; flex-direction: column; gap: 1.25rem; }
 .shots img, .wide img {

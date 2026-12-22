@@ -767,6 +767,14 @@ it renders signed out with the dev library. Skipped unless asked for:
 `size` and `theme` rebuild the scene, so put them before navigation. There is no window, so the
 window-level shortcuts (AppShortcuts) and the floating disc are not exercised.
 
+### README and site media: DemoFootage
+
+`desktop/src/test/.../demo/` renders the screenshots and the clip headless from the real UI, and
+`packaging/site-media.sh` turns them into `docs/images/`. It seeds an invented library and refuses to
+run beside a sign-in, so nothing published shows anyone's account: never replace these with captures of
+a real install. Only the hook of the one real song is quoted, and the game behind the overlay is drawn,
+which the captions say.
+
 ## Sync must be triggered by signing in, not only by launching
 
 `syncLibrary()` no-ops when not signed in. The launch sync in `Main.kt` fires roughly a second

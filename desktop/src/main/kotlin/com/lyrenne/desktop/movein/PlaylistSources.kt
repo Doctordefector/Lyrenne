@@ -200,7 +200,9 @@ object PlaylistSources {
             val title = o.str("title") ?: return@mapNotNull null
             SourceTrack(
                 title = title,
-                artists = splitArtists(o.str("subtitle").orEmpty()),
+                // Spotify puts a no-break space after the comma between artists and a plain one
+                // inside a name, which keeps "Earth, Wind & Fire" and "Tyler, The Creator" whole
+                artists = o.str("subtitle").orEmpty().split(",\u00a0").map { it.trim() }.filter { it.isNotEmpty() },
                 album = if (isAlbum) entity.str("name") else null,
                 durationMs = o.long("duration")
             )
@@ -224,6 +226,7 @@ object PlaylistSources {
         val isAlbum = ld?.str("@type") == "MusicAlbum"
         val albumName = if (isAlbum) ld?.str("name") else null
         val tracks = ArrayList<SourceTrack>()
+        var footer: String? = null
         fun walk(e: JsonElement) {
             when (e) {
                 is JsonObject -> {
@@ -232,27 +235,37 @@ object PlaylistSources {
                         (e["items"] as? JsonArray)?.forEach { item ->
                             val o = item as? JsonObject ?: return@forEach
                             val title = o.str("title") ?: return@forEach
-                            val artist = o.str("artistName")
-                                ?: (o["subtitleLinks"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.str("title") }?.joinToString(", ")
-                                ?: ""
+                            // One link per artist, so "Tyler, The Creator" stays one name. The
+                            // joined artistName has to be split and is only the fallback.
+                            val linked = (o["subtitleLinks"] as? JsonArray).orEmpty()
+                                .mapNotNull { (it as? JsonObject)?.str("title")?.trim()?.ifEmpty { null } }
                             tracks += SourceTrack(
                                 title = title,
-                                artists = splitArtists(artist),
+                                artists = linked.ifEmpty { splitArtists(o.str("artistName").orEmpty()) },
                                 album = albumName ?: ((o["tertiaryLinks"] as? JsonArray)?.firstOrNull() as? JsonObject)?.str("title"),
                                 durationMs = o.long("duration")
                             )
                         }
-                    } else e.values.forEach(::walk)
+                    } else {
+                        if (id != null && id.startsWith("track-list-footer - ")) footer = e.str("description")
+                        e.values.forEach(::walk)
+                    }
                 }
                 is JsonArray -> e.forEach(::walk)
                 else -> {}
             }
         }
         walk(server)
+        // Playlists people share themselves (pl.u-...) come without ld+json: the name is in a meta
+        // tag and the total only in the footer, "77 songs, 4 hours 45 minutes".
         val total = ld?.long("numTracks")?.toInt() ?: (ld?.get("tracks") as? JsonArray)?.size
+            ?: footer?.let { Regex("""^\s*(\d{1,3}(?:[.,\s\u00a0\u202f]\d{3})+|\d+)""").find(it) }
+                ?.groupValues?.get(1)?.filter(Char::isDigit)?.toIntOrNull()
+        val metaName = Regex("""<meta name="apple:title" content="([^"]*)"""").find(html)
+            ?.groupValues?.get(1)?.let(::unescapeHtml)?.ifBlank { null }
         return SourcePlaylist(
             service = SourceService.APPLE_MUSIC,
-            name = ld?.str("name") ?: "Apple Music playlist",
+            name = ld?.str("name") ?: metaName ?: "Apple Music playlist",
             tracks = tracks,
             totalTracks = total,
             limitNote = if (total != null && total > tracks.size)

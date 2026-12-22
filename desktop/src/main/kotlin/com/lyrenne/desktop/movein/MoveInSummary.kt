@@ -42,10 +42,12 @@ object MoveInSummary {
         val good = s.matches.count { it?.quality == MatchQuality.GOOD }
         val unsure = s.matches.count { it?.quality == MatchQuality.UNSURE }
         val none = s.matches.count { it != null && it.quality == MatchQuality.NONE }
+        val unchecked = s.uncheckedCount
         return buildList {
             add(count(good, "match", "matches", locale) )
             if (unsure > 0) add("$unsure to check")
             if (none > 0) add("$none not found")
+            if (unchecked > 0) add("$unchecked not checked")
         }.joinToString(", ")
     }
 }

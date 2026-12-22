@@ -1616,6 +1616,14 @@ rows under Settings > Backup & Restore (`MoveInSettingsRows`), and two command p
   compared by character bigrams. Above 0.72 is saved as is, 0.45 to 0.72 is highlighted with its
   alternatives, below is "not found". Songs are searched first; videos only when no song scores
   well. `TrackMatcherTest` is the table of awkward cases; add to it before retuning.
+- **A failed search is never "not found"** (`MatchQuality.UNCHECKED`, `PatientSearch`). YouTube answers
+  a burst of searches with 403 or 429; before 2026-12-22 that was swallowed and showed as "not found", so
+  the same playlist matched differently from one import to the next. Now all workers pause together (15 s,
+  then 45 s), and if it still refuses the rest are marked "Not checked" with a button that searches only
+  those again. Do not loop live match tests: a few hundred searches get the whole connection blocked.
+- Apple playlists people share themselves (`pl.u-`) have no ld+json: name from the `apple:title` meta tag,
+  total from the track list footer. Artists come from `subtitleLinks`, one per artist; splitting the joined
+  string broke "Tyler, The Creator". Spotify separates artists with a comma and a no-break space.
 - **"Also create it on YouTube" is on by default since 2.27.3** (the user decided, after an import
   stayed Lyrenne-only unnoticed). Songs still go up one at a time. When YouTube refuses to create it,
   the result screen says why in plain words (`YouTubeWrites.refusalMessage`: a fresh Google account
@@ -1939,7 +1947,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

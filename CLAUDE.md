@@ -1953,6 +1953,9 @@ folder in `LYRENNE_VLC_DIR` (`DesktopPlayer.findBundledVlc`). Both are audio-onl
   libraries placed by linuxdeploy with rpaths. `AppRun` must not set `LD_LIBRARY_PATH`: sign-in spawns
   the user's browser, and it would load our libraries.
 - Flatpak: libVLC built from source as a module, AAC through libavcodec from the runtime's codecs-extra extension (since 25.08 the runtime carries full FFmpeg itself; apps no longer add ffmpeg-full).
+- The arm64 build needs the system's `libEGL.so.1` since Compose 1.13 (Skiko 0.156 links it there, not on
+  x86_64). The .deb and .rpm depend on it; the AppImage takes it from the desktop, like libGL, since a
+  bundled one would clash with the host's graphics driver.
 - Neither may carry VLC's `control/` (dbus) module: it would register a second MPRIS player.
 - The MPRIS session is named `Lyrenne` now (`org.mpris.MediaPlayer2.Lyrenne`, the name the Flatpak
   owns). mediasession-kt's default identity was `mediasessionkt`, which is what desktop widgets showed.

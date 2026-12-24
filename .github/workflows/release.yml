@@ -267,10 +267,10 @@ jobs:
         run: |
           if command -v apt-get >/dev/null; then
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-              ca-certificates pulseaudio xvfb xauth fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 libxext6 libgl1 procps >/dev/null
+              ca-certificates pulseaudio xvfb xauth fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 libxext6 libgl1 libegl1 procps >/dev/null
           elif command -v dnf >/dev/null; then
             dnf install -y -q ca-certificates pulseaudio xorg-x11-server-Xvfb xorg-x11-xauth fontconfig dejavu-sans-fonts \
-              libXtst libXi libXrender libXext mesa-libGL procps-ng which
+              libXtst libXi libXrender libXext mesa-libGL mesa-libEGL procps-ng which
           elif command -v pacman >/dev/null; then
             pacman -Syu --noconfirm --quiet ca-certificates pulseaudio xorg-server-xvfb xorg-xauth fontconfig ttf-dejavu \
               libxtst libxi libxrender libxext libglvnd procps-ng which

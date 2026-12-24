@@ -22,12 +22,16 @@ overrides:
     depends:
       - libvlc5
       - vlc-plugin-base
+      # Compose 1.13's Skiko links it on arm64: without it no window opens
+      - libegl1
     recommends:
       - ffmpeg
       - libnotify-bin
   rpm:
     depends:
       - vlc
+      # By soname, so Fedora and openSUSE both resolve it (see libegl1 above)
+      - "libEGL.so.1()(64bit)"
     recommends:
       - (ffmpeg or ffmpeg-free)
       - libnotify

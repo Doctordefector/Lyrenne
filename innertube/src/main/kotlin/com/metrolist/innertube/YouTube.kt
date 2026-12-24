@@ -1069,13 +1069,14 @@ object YouTube {
                                         !it.text.contains("hour", ignoreCase = true) &&
                                         !it.text.contains("minute", ignoreCase = true)
                                 }?.text,
+                        // getThumbnailUrl reads every renderer variant. A playlist with a custom
+                        // cover sends it in one other than musicThumbnailRenderer, which left the
+                        // header blank while the library tile (already on getThumbnailUrl) showed it.
                         thumbnail =
-                            header?.thumbnail
-                                ?.musicThumbnailRenderer
-                                ?.thumbnail
-                                ?.thumbnails
-                                ?.lastOrNull()
-                                ?.url
+                            header?.thumbnail?.getThumbnailUrl()
+                                ?: base?.musicEditablePlaylistDetailHeaderRenderer
+                                    ?.header?.musicDetailHeaderRenderer?.thumbnail?.getThumbnailUrl()
+                                ?: response.header?.musicDetailHeaderRenderer?.thumbnail?.getThumbnailUrl()
                                 ?: response.header
                                     ?.musicHeaderRenderer
                                     ?.thumbnail
@@ -3032,14 +3033,16 @@ object YouTube {
         playlistId: String,
         image: ByteArray,
     ) = runCatching {
-        val uploadUrl = innerTube.getUploadCustomThumbnailLink(WEB_REMIX, image.size).headers["x-guploader-uploadid"]
+        val started = innerTube.getUploadCustomThumbnailLink(WEB_REMIX, image.size).headers
+        val uploadId = started["X-Goog-Upload-Id"] ?: started["X-Guploader-Uploadid"]
+        check(!uploadId.isNullOrBlank()) { "YouTube did not start the picture upload" }
         val blobReq =
             innerTube.uploadCustomThumbnail(
                 WEB_REMIX,
-                uploadUrl!!,
+                uploadId,
                 image,
             )
-        val blobId = Json.decodeFromString<ImageUploadResponse>(blobReq.bodyAsText()).encryptedBlobId
+        val blobId = Json { ignoreUnknownKeys = true }.decodeFromString<ImageUploadResponse>(blobReq.bodyAsText()).encryptedBlobId
         innerTube
             .setThumbnailPlaylist(
                 WEB_REMIX,
@@ -3082,9 +3085,11 @@ object YouTube {
         client: YouTubeClient,
         signatureTimestamp: Int? = null,
         poToken: String? = null,
+        anonymous: Boolean = false,
+        anonymousVisitorData: String? = null,
     ): Result<PlayerResponse> =
         runCatching {
-            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken).body<PlayerResponse>()
+            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken, anonymous, anonymousVisitorData).body<PlayerResponse>()
         }
 
     suspend fun registerPlayback(

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lyrenne.android.library.PlaylistCovers
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.playback.Track
 import com.lyrenne.android.ui.Catalog
@@ -493,6 +494,7 @@ private fun LibraryStatus(onDownloads: () -> Unit, onLiked: () -> Unit) {
 
 @Composable
 private fun LibraryPlaylists(onOpen: (Item.Collection) -> Unit) {
+    val covers = PlaylistCovers.changed.collectAsState().value
     var list by remember { mutableStateOf(Catalog.cached<List<Item>>("library:playlists")) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -500,7 +502,7 @@ private fun LibraryPlaylists(onOpen: (Item.Collection) -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
         error?.let { item { Message("Playlists did not load. $it") } }
-        items(list.orEmpty().filterIsInstance<Item.Collection>()) { c -> CollectionRow(c) { onOpen(c) } }
+        items(list.orEmpty().filterIsInstance<Item.Collection>()) { c -> CollectionRow(c.copy(artUrl = PlaylistCovers.shown(c.id, c.artUrl, covers))) { onOpen(c) } }
     }
 }
 
@@ -528,7 +530,8 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
     }
     val playing = playingId()
     val p = page
-    val hues = rememberArtHues(p?.artUrl ?: item.artUrl)
+    val art = PlaylistCovers.shown(item.id, p?.artUrl ?: item.artUrl, PlaylistCovers.changed.collectAsState().value)
+    val hues = rememberArtHues(art)
     val top = animatedTint(hues, TintSurface.Header)
     val bg = MaterialTheme.colorScheme.background
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
@@ -538,12 +541,12 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val round = p?.round ?: (item.kind == Item.Kind.Artist)
-                Art(p?.artUrl ?: item.artUrl, Modifier.size(220.dp), if (round) CircleShape else RoundedCornerShape(LyrenneTokens.radiusCard))
+                Art(art, Modifier.size(220.dp), if (round) CircleShape else RoundedCornerShape(LyrenneTokens.radiusCard))
                 Spacer(Modifier.height(20.dp))
                 Text(p?.title ?: item.title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = LyrenneTokens.gutter))
                 Text(p?.subtitle ?: item.subtitle.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
-                ActionRow(p, item.title)
+                ActionRow(p, item.title) { if (p?.editable == true) com.lyrenne.android.ui.components.PlaylistCoverMenu(item.id, art) }
                 Spacer(Modifier.height(8.dp))
             }
         } else if (p != null) item { CompactActions(p) }
@@ -574,7 +577,7 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
 }
 
 @Composable
-private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) {
+private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false, more: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = LyrenneTokens.gutter, vertical = 8.dp),
         horizontalArrangement = if (left) Arrangement.Start else Arrangement.Center,
@@ -594,6 +597,7 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false) 
                 .clickable { if (songs.isNotEmpty()) PlaySource.play(songs, 0, p?.title ?: title) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp)) }
+        more()
     }
 }
 

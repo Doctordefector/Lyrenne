@@ -50,6 +50,8 @@ data class CollectionPage(
     val loadingMore: Boolean = false,
     /** False when paging stopped early (a failed page): the list may be missing songs. */
     val complete: Boolean = true,
+    /** The listener's own playlist, whose cover they can change. */
+    val editable: Boolean = false,
 )
 
 /** Where the current queue came from, for "Playing from" on the player. */
@@ -146,10 +148,11 @@ object Catalog {
             fun page(songs: List<SongItem>, more: Boolean) = CollectionPage(
                 title = p.playlist.title,
                 subtitle = listOfNotNull(p.playlist.author?.name, "${songs.size}${if (more) "+" else ""} songs").joinToString(" · "),
-                artUrl = p.playlist.thumbnail ?: c.artUrl,
+                artUrl = p.playlist.thumbnail?.ifBlank { null } ?: c.artUrl,
                 round = false,
                 songs = songs.map { it.toTrack() },
                 loadingMore = more,
+                editable = p.playlist.isEditable,
             )
             val all = Paging.all(
                 ListPage(p.songs, token), maxPages = MAX_PLAYLIST_PAGES,

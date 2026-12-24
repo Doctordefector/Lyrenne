@@ -37,7 +37,7 @@ import java.net.Proxy
  */
 object StreamExtraction {
     /** [profile] names the YouTube client the URL came from. Pass it back as `skip` if VLC refuses it. */
-    data class Found(val url: String, val contentLength: Long, val profile: String, val bitrate: Int, val mimeType: String?)
+    data class Found(val url: String, val contentLength: Long, val profile: String, val bitrate: Int, val mimeType: String?, val signedIn: Boolean)
 
     /** Tests only: leave this path out, to exercise the old chain on its own. */
     @Volatile internal var enabled = true
@@ -144,7 +144,7 @@ object StreamExtraction {
                 val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(stream.audioUrl) }
                 if (code in 200..299) {
                     Timber.i("Stream $videoId via innertubex ${stream.profileId}$tag: itag=${stream.itag} ${stream.mimeType} ${stream.bitrate?.div(1000)} kbps")
-                    return Found(stream.audioUrl, stream.contentLengthBytes ?: 0L, stream.profileId, stream.bitrate ?: 0, stream.mimeType)
+                    return Found(stream.audioUrl, stream.contentLengthBytes ?: 0L, stream.profileId, stream.bitrate ?: 0, stream.mimeType, signedIn = !signedOut)
                 }
                 Timber.i("Stream $videoId: innertubex ${stream.profileId}$tag stream refused, HTTP ${code ?: "unreachable"}")
                 if (!excluded.add(stream.profileId)) return null

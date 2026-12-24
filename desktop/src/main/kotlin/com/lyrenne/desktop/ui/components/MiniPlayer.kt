@@ -567,7 +567,8 @@ internal fun formatTime(ms: Long): String {
  * at true 16:9, whose centre square is picture. Album art (googleusercontent) is already square.
  */
 internal fun squareCropFriendly(url: String?): String? {
-    if (url == null || "ytimg.com" !in url) return url
+    // Only video stills (/vi/, /vi_webp/). A playlist's own cover (/pl_c/) is signed: without its query it is a 404
+    if (url == null || "ytimg.com/vi" !in url) return url
     return url.substringBefore('?').replace(Regex("/(hq|sd|maxres)default"), "/mqdefault")
 }
 

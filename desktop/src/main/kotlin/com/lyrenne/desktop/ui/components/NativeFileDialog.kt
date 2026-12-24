@@ -25,6 +25,16 @@ object NativeFileDialog {
     fun open(title: String, extension: String? = null): File? =
         show(title, FileDialog.LOAD, null, extension)
 
+    /** Open dialog for any of several extensions. Null if cancelled. */
+    fun openAny(title: String, vararg extensions: String): File? {
+        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        dialog.setFilenameFilter { _, name -> extensions.any { name.endsWith(".$it", ignoreCase = true) } }
+        // Windows ignores the filter but takes a pattern list as the file name; elsewhere it would be a name
+        if (System.getProperty("os.name").startsWith("Windows")) dialog.file = extensions.joinToString(";") { "*.$it" }
+        dialog.isVisible = true
+        return dialog.file?.let { File(dialog.directory ?: "", it) }
+    }
+
     private fun show(
         title: String,
         mode: Int,

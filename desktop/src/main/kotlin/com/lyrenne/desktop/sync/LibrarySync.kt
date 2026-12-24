@@ -532,7 +532,9 @@ object LibrarySync {
             isEditable = playlist.isEditable,
             bookmarkedAt = now,
             remoteSongCount = songCount,
-            thumbnailUrl = playlist.thumbnail
+            // YouTube's listing lags a cover just changed here
+            thumbnailUrl = if (PlaylistCovers.changedRecently(playlist.id)) DatabaseHelper.getPlaylistThumbnail(playlist.id)
+                else playlist.thumbnail
         )
     }
 

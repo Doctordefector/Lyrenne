@@ -747,6 +747,7 @@ private fun PlaylistsTab(
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
 
     val filteredPlaylists = remember(playlists, searchQuery) {
         // YouTube's own Liked Music (LM) duplicates the local Liked Songs auto playlist above.
@@ -887,9 +888,10 @@ private fun PlaylistsTab(
                     )
                 },
                 leadingContent = {
-                    if (playlist.thumbnailUrl != null) {
+                    val art = com.lyrenne.desktop.sync.PlaylistCovers.art(playlist.thumbnailUrl)
+                    if (art != null) {
                         AsyncImage(
-                            model = playlist.thumbnailUrl,
+                            model = art,
                             contentDescription = null,
                             modifier = Modifier
                                 .size(56.dp)
@@ -914,6 +916,7 @@ private fun PlaylistsTab(
                                 }
                             }
                             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(playlist, coverEditor) { showMenu = false }
                                 DropdownMenuItem(
                                     text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
                                     onClick = {

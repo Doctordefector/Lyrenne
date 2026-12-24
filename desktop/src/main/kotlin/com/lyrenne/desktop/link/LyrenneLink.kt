@@ -298,7 +298,7 @@ object LyrenneLink {
                         add(buildJsonObject {
                             put("id", p.id); put("name", p.name)
                             put("count", p.remoteSongCount?.toInt() ?: DatabaseHelper.getPlaylistSongCount(p.id))
-                            put("thumb", p.thumbnailUrl)
+                            put("thumb", com.lyrenne.desktop.sync.PlaylistCovers.webUrl(p.thumbnailUrl))
                         })
                     }
                 })

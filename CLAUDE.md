@@ -4,6 +4,7 @@
 Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop (JVM).
 - **Upstream**: https://github.com/MetrolistGroup/Metrolist (innertube synced to upstream/main @ 9285e7a96, after v13.6.3, on 2026-08-21; other shared modules unchanged since v13.6.0; upstream is in maintenance mode)
 - **Don't sync upstream past `9285e7a96` without a plan** (checked 2026-10-26): upstream moved most of `innertube` into an external library, InnerTubeX, and deleted `shazamkit`. The documented copy-the-module sync would break stream playback, downloads and song recognition here; adopting InnerTubeX is a port of its own
+  - Checked again 2026-12-24: our `innertube` is still the last version that module had. Its successor is `MetrolistGroup/innertubex` (JitPack, v0.14.0, JVM target available). It is a different API (raw `InnerTube` plus parsed pages, no `YouTube` object) and 31 files here import the old one, so it is a port. Until then, carry fixes over by hand: the web and TV client versions came from its `YouTubeClient.kt` that day
   - Sync method: `git checkout upstream/main -- innertube`, delete files upstream removed, then re-apply the thumbnail empty-defaults patch (see InnerTube modifications below). The old accountIndex patch is gone: upstream replaced it with `authUser` (AuthManager sets `YouTube.authUser`)
   - Stream URLs are deobfuscated through NewPipeUtils (signatureCipher + n throttle param) in DesktopPlayer and DownloadManager, using the MetrolistExtractor fork at commit f0a00f5. That commit builds on openjdk17, which JVM 21 accepts. Do NOT bump to the fork's 3cd3341: it builds on openjdk25 and Gradle refuses it for our JVM 21 toolchain
   - kizzy module: upstream deleted it; our copy remains in repo but is NO LONGER compiled into desktop (was never referenced — desktop Discord RPC is the named-pipe DiscordRPC.kt)
@@ -76,6 +77,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Explore screen (new releases, moods & genres via innertube, Charts via generic BrowseScreen FEmusic_charts)
 - Generic BrowseScreen for any browseId (moods, charts drill-down)
 - Local playlists (create/rename/delete, add/remove songs, move up/down reorder, LocalPlaylistScreen)
+- Custom playlist covers (pick a picture, crop it, synced with YouTube). See Playlist covers
 - Auto playlists (Liked Songs, Downloaded, Most Played) in Library playlists tab
 - PlaylistPickerDialog with inline "New playlist" creation
 - Context menus everywhere (MiniPlayer, search results, library songs: Play Next/Add Queue/Add to Playlist/Start Radio/Download/Like)
@@ -216,6 +218,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 | Thumbnails.kt, ThumbnailRenderer.kt | Thumbnail fields carry empty defaults so a tile with no artwork (e.g. an empty playlist in the library grid) decodes instead of aborting the whole browse response with a MissingFieldException (issue #2). Re-apply after every upstream sync |
 | InnerTube.player, YouTube.player | `anonymous` + `anonymousVisitorData`: a player request with no cookie, no `onBehalfOfUser` and a visitor ID of its own, sent while signed in. When every client refuses the signed-in session, `DesktopPlayer.getStreamUrl` and `DownloadManager.getStreamInfo` run the chain once more this way, with `AuthManager.anonymousVisitorData()` (fetched without cookies, cached). A real Mac (2026-12) had one session refused by every client (VISIONOS `400 FAILED_PRECONDITION`, ANDROID_VR bot check, the rest 403) while signed out played. VISIONOS sends no cookie at all, only the visitor ID. `StreamResolutionSmokeTest.refusedSessionFallsBackToSignedOut` checks the second pass live. Re-apply after every upstream sync |
 | InnerTube.onBehalfOfUserRejected, withRetry | Since 2026-12 YouTube answers `400 INVALID_ARGUMENT` to playlist writes (create, add, rename) whose context carries `onBehalfOfUser` for an ordinary account; the same request without it succeeds (checked live). Every request goes out with it until one is refused that way, then `withRetry` retries once without it and leaves it out for the session (reset when `dataSyncId` changes, so a brand account is asked again). Re-apply after every upstream sync |
+| YouTube.uploadCustomThumbnailLink | Takes the upload id from either header YouTube uses and ignores unknown fields in the upload's answer, as innertubex does. Re-apply after every upstream sync |
 | InnerTube.browse, YouTube.playlist / playlistContinuation | `anonymous` flag sends a browse signed out even when `useLoginForBrowse` is on. The owner's view of a playlist with voting on stops at 100 songs with no next-page token, the signed-out view pages normally (issue #20), so `loadPlaylistFirstPage` (PlaylistScreen.kt) pages that case signed out. Re-apply after every upstream sync |
 
 ### Build
@@ -224,8 +227,8 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Root `build.gradle.kts` must declare Compose Desktop + Kotlin Compose plugins
 - **Shared module sources**: innertube, lrclib, kizzy, lastfm, shazamkit included via `kotlin.srcDir()` (not project dependencies — Android libraries can't be consumed by JVM)
 - **Timber shim**: SLF4J-backed drop-in for Android's Timber
-- **Protobuf**: Plugin `com.google.protobuf` v0.9.4, proto files at `desktop/src/main/proto/`, needs `DuplicatesStrategy.EXCLUDE` on processResources
-- **Dependencies**: vlcj 4.8.3, Coil 3.3.0, Ktor 3.4.1, SQLDelight 2.0.2, OkHttp 4.12.0, Protobuf-java 3.25.5, brotli, MetrolistExtractor f0a00f5, org.json, SLF4J simple
+- **Protobuf**: Plugin `com.google.protobuf` v0.10.1, proto files at `desktop/src/main/proto/` (the default folder; naming it again in `sourceSets` fails the build as a duplicate), needs `DuplicatesStrategy.EXCLUDE` on processResources
+- **Dependencies**: Kotlin 2.5.0, Compose 1.13.0, Gradle 9.9.4, vlcj 4.12.1, Coil 3.7.0, Ktor 3.6.3, SQLDelight 2.4.1, OkHttp 5.5.1, Protobuf-java 4.37.1, brotli, MetrolistExtractor f0a00f5, org.json, SLF4J simple
 - **Distribution**: Portable ZIP only (no EXE/MSI installers)
 - **CRITICAL: ZIP creation**: NEVER use PowerShell `Compress-Archive` — it uses backslashes in entry names which breaks Java's `ZipEntry.isDirectory()`. Use `7z a -tzip` instead
 
@@ -414,6 +417,7 @@ endpoints existed the whole time — nothing called them.
 | `updateSongLiked` | `YouTubeWrites.likeSong` |
 | `renamePlaylist` | `YouTubeWrites.renamePlaylist` |
 | `deletePlaylist` | `YouTubeWrites.deletePlaylist` |
+| `setPlaylistThumbnail` | go through `PlaylistCovers.set` / `remove` instead |
 | `createLocalPlaylist` | use `YouTubeWrites.createPlaylist` instead (suspend) |
 
 - Writes are fire-and-forget; the local DB stays the source of truth so edits work offline.
@@ -425,6 +429,22 @@ endpoints existed the whole time — nothing called them.
   the playlist. One extra call, but no schema migration for an id used only on delete.
 - The one place a bare `DatabaseHelper` mutation is correct is `LibrarySync` pruning — that
   reflects remote state inward and must NOT push back out.
+
+### Playlist covers (`sync/PlaylistCovers.kt`, `art/CoverCrop.kt`, `ui/components/PlaylistCoverEditor.kt`)
+
+Change cover / Remove cover sit in the ⋮ menu of the user's own playlists, in Library and on the
+playlist page. The crop window saves a square JPEG of at most 1080 px and 2 MB.
+
+- **YouTube playlists are the exception to local-first**: the picture goes up first and the row
+  changes only when YouTube took it, because every sync writes YouTube's cover over the row. That same
+  sync brings in a cover changed on the phone. For two minutes after a change here the sync keeps our
+  thumbnail (`changedRecently`), since YouTube's listing lags.
+- **Lyrenne-only playlists** keep the file in `data/playlist-covers`, and `thumbnailUrl` holds
+  `cover:<file name>`, never a path: a portable folder moves. Read it through `PlaylistCovers.art`, and
+  hand other clients (Decky, Link) `webUrl`. Files no row names are swept. Backups carry the folder.
+- **Put on YouTube uploads the cover too** (`carryOver`). A refused cover never fails the playlist.
+- A chosen cover on YouTube is told by `studio_square_thumbnail` in its URL, as upstream does.
+- `PlaylistCoverRunCheck -PliveAccount=write` runs the whole round trip on a throwaway playlist.
 
 ## Duration has two sources and they disagree
 

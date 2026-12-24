@@ -526,6 +526,9 @@ DELETE FROM RecognitionHistory;
 renamePlaylist:
 UPDATE Playlist SET name = ? WHERE id = ?;
 
+setPlaylistThumbnail:
+UPDATE Playlist SET thumbnailUrl = ? WHERE id = ?;
+
 movePlaylistSong:
 UPDATE PlaylistSongMap SET position = ? WHERE playlistId = ? AND songId = ?;
 

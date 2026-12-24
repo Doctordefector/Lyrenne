@@ -100,6 +100,8 @@ fun LocalPlaylistScreen(
         )
     }
 
+    val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
+
     if (showDeleteDialog) {
         playlist?.let {
             com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { showDeleteDialog = false })
@@ -123,7 +125,7 @@ fun LocalPlaylistScreen(
         com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
-                    thumbnail = playlist?.thumbnailUrl ?: ordered.firstOrNull()?.thumbnailUrl,
+                    thumbnail = com.lyrenne.desktop.sync.PlaylistCovers.art(playlist?.thumbnailUrl) ?: ordered.firstOrNull()?.thumbnailUrl,
                     kind = "Playlist",
                     title = name,
                     meta = "${songs.size} songs",
@@ -133,6 +135,7 @@ fun LocalPlaylistScreen(
                     downloadIds = ordered.map { it.id },
                     below = {
                         CarExportStatus()
+                        com.lyrenne.desktop.ui.components.PlaylistCoverStatus(playlistId)
                         if (!YouTubeWrites.isRemote(playlistId)) PutOnYouTubeCard(playlistId, songs.size, onReplaced)
                     },
                     more = { close ->
@@ -155,6 +158,7 @@ fun LocalPlaylistScreen(
                             leadingIcon = { Icon(Icons.Default.Edit, null) },
                             onClick = { close(); renameText = playlist?.name ?: ""; showRenameDialog = true }
                         )
+                        playlist?.let { com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(it, coverEditor, close) }
                         DropdownMenuItem(
                             text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },

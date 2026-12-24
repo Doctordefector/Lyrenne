@@ -152,6 +152,7 @@ object YouTubeWrites {
                 DatabaseHelper.clearPlaylistSongs(playlist.id)
                 DatabaseHelper.deletePlaylist(playlist.id)
             }
+            PlaylistCovers.sweepSoon()
             Timber.i("Remove playlist ok ($removal)")
         }
     }
@@ -259,15 +260,17 @@ object YouTubeWrites {
                     onProgress(i + 1, songs.size)
                     kotlinx.coroutines.delay(150)
                 }
+                val cover = PlaylistCovers.carryOver(localId, remoteId)
                 DatabaseHelper.transaction {
                     DatabaseHelper.insertPlaylist(
                         id = remoteId, name = playlist.name, browseId = remoteId, isEditable = true,
-                        bookmarkedAt = java.time.LocalDateTime.now().toString(), thumbnailUrl = playlist.thumbnailUrl
+                        bookmarkedAt = java.time.LocalDateTime.now().toString(), thumbnailUrl = cover
                     )
                     songs.forEachIndexed { i, song -> DatabaseHelper.addSongToPlaylist(remoteId, song.id, i) }
                     DatabaseHelper.clearPlaylistSongs(localId)
                     DatabaseHelper.deletePlaylist(localId)
                 }
+                PlaylistCovers.sweepSoon()
                 Timber.i("Put on YouTube: \"${playlist.name}\" is $remoteId, ${songs.size} songs, $refused refused")
                 PushResult(remoteId, songs.size, refused)
             }

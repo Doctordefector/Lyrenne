@@ -38,6 +38,7 @@ import com.metrolist.innertube.pages.PlaylistPage
 import com.lyrenne.desktop.download.CarExport
 import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.playback.DesktopPlayer
+import com.lyrenne.desktop.sync.PlaylistCovers
 import com.lyrenne.desktop.ui.components.CarExportStatus
 import com.lyrenne.desktop.ui.components.CollapsibleSearchField
 import com.lyrenne.desktop.ui.components.PlaylistSortMenu
@@ -78,6 +79,7 @@ fun PlaylistScreen(
         com.lyrenne.desktop.db.DatabaseHelper.getPlaylistById(playlistId.removePrefix("VL"))
     }.collectAsState(initial = null)
     var confirmDelete by remember { mutableStateOf(false) }
+    val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
     if (confirmDelete) savedPlaylist?.let {
         com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { confirmDelete = false })
     }
@@ -220,7 +222,9 @@ fun PlaylistScreen(
                 ) {
                     item {
                         DetailHeader(
-                            thumbnail = page.playlist.thumbnail,
+                            // This page was read before a cover changed here; the saved row has the new one
+                            thumbnail = savedPlaylist?.takeIf { PlaylistCovers.changedHere(it.id) }?.thumbnailUrl
+                                ?: page.playlist.thumbnail,
                             kind = "Playlist",
                             title = page.playlist.title,
                             meta = listOfNotNull(page.playlist.author?.name, page.playlist.songCountText).joinToString(" • "),
@@ -238,7 +242,10 @@ fun PlaylistScreen(
                             },
                             downloadIds = allSongs.map { it.id },
                             downloadComplete = continuation == null,
-                            below = { CarExportStatus() },
+                            below = {
+                                CarExportStatus()
+                                com.lyrenne.desktop.ui.components.PlaylistCoverStatus(playlistId.removePrefix("VL"))
+                            },
                             more = { close ->
                                 DropdownMenuItem(
                                     text = { Text("Smart shuffle") },
@@ -263,6 +270,7 @@ fun PlaylistScreen(
                                 // Only for a playlist that is in the library
                                 savedPlaylist?.removal()?.let { removal ->
                                     HorizontalDivider()
+                                    savedPlaylist?.let { com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(it, coverEditor, close) }
                                     DropdownMenuItem(
                                         text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
                                         leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },

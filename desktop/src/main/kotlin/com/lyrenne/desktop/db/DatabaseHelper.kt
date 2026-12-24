@@ -487,6 +487,12 @@ object DatabaseHelper {
         queries.renamePlaylist(newName, id)
     }
 
+    fun getPlaylistThumbnail(id: String): String? = queries.getPlaylistById(id).executeAsOneOrNull()?.thumbnailUrl
+
+    fun setPlaylistThumbnail(id: String, thumbnailUrl: String?) {
+        queries.setPlaylistThumbnail(thumbnailUrl, id)
+    }
+
     fun movePlaylistSong(playlistId: String, songId: String, newPosition: Int) {
         queries.movePlaylistSong(newPosition.toLong(), playlistId, songId)
     }

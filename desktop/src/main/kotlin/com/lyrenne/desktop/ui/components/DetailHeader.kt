@@ -86,7 +86,8 @@ fun DetailTopBar(onBack: () -> Unit, title: String, collapsed: Boolean, onPlay: 
  */
 @Composable
 fun DetailHeader(
-    thumbnail: String?,
+    /** A URL, or anything else Coil loads, such as a playlist cover's file. */
+    thumbnail: Any?,
     kind: String,
     title: String,
     meta: String?,
@@ -107,7 +108,7 @@ fun DetailHeader(
         val artSize = if (maxWidth < 560.dp) 128.dp else 184.dp
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Bottom) {
             AsyncImage(
-                model = squareCropFriendly(thumbnail),
+                model = if (thumbnail is String) squareCropFriendly(thumbnail) else thumbnail,
                 contentDescription = null,
                 modifier = Modifier.size(artSize)
                     .clip(if (circleArt) CircleShape else RoundedCornerShape(8.dp)),

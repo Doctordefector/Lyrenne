@@ -3033,14 +3033,16 @@ object YouTube {
         playlistId: String,
         image: ByteArray,
     ) = runCatching {
-        val uploadUrl = innerTube.getUploadCustomThumbnailLink(WEB_REMIX, image.size).headers["x-guploader-uploadid"]
+        val started = innerTube.getUploadCustomThumbnailLink(WEB_REMIX, image.size).headers
+        val uploadId = started["X-Goog-Upload-Id"] ?: started["X-Guploader-Uploadid"]
+        check(!uploadId.isNullOrBlank()) { "YouTube did not start the picture upload" }
         val blobReq =
             innerTube.uploadCustomThumbnail(
                 WEB_REMIX,
-                uploadUrl!!,
+                uploadId,
                 image,
             )
-        val blobId = Json.decodeFromString<ImageUploadResponse>(blobReq.bodyAsText()).encryptedBlobId
+        val blobId = Json { ignoreUnknownKeys = true }.decodeFromString<ImageUploadResponse>(blobReq.bodyAsText()).encryptedBlobId
         innerTube
             .setThumbnailPlaylist(
                 WEB_REMIX,

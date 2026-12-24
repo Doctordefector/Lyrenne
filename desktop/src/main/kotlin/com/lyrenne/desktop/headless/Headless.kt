@@ -186,7 +186,7 @@ object Headless {
             "GET /library/playlists" -> list(DatabaseHelper.getAllPlaylistsOnce().map { p ->
                 buildJsonObject {
                     put("type", "playlist"); put("id", p.browseId ?: "local:${p.id}"); put("title", p.name)
-                    put("subtitle", p.remoteSongCount?.let { "$it songs" } ?: "Playlist"); put("thumb", p.thumbnailUrl)
+                    put("subtitle", p.remoteSongCount?.let { "$it songs" } ?: "Playlist"); put("thumb", com.lyrenne.desktop.sync.PlaylistCovers.webUrl(p.thumbnailUrl))
                 }
             })
             "GET /library/downloads" -> list(dbSongs(DatabaseHelper.getDownloadedSongsOnce()).map { songJson(it) })

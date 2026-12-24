@@ -5,9 +5,8 @@ import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.settings.PreferencesManager
 import com.lyrenne.desktop.sound.listenbrainz.PodcastEpisodes
 import com.lyrenne.desktop.sound.listenbrainz.ScrobbleTracker
-import com.metrolist.innertube.NewPipeUtils
+import com.lyrenne.desktop.playback.StreamExtraction
 import com.metrolist.innertube.YouTube
-import com.metrolist.innertube.models.YouTubeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,10 +55,7 @@ object PlayReporter {
 
     /** The song's playback tracking URL. Swapped out by tests. */
     internal var trackingUrlFor: suspend (videoId: String) -> String? = { id ->
-        val client = YouTubeClient.WEB_REMIX
-        val timestamp = if (client.useSignatureTimestamp) NewPipeUtils.getSignatureTimestamp(id).getOrNull() else null
-        YouTube.player(id, client = client, signatureTimestamp = timestamp)
-            .getOrNull()?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+        YouTube.playbackTrackingUrl(id, StreamExtraction.signatureTimestamp(id)).getOrNull()
     }
 
     /** Sends the report. Swapped out by tests. */

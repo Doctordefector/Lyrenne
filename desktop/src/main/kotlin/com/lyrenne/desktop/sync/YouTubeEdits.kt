@@ -7,7 +7,9 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -78,7 +80,9 @@ class YouTubeEdits internal constructor(private val tube: () -> InnerTube) {
     private suspend fun edit(repeatable: Boolean, call: suspend (InnerTube) -> HttpResponse): Result<String> = try {
         Result.success(send(repeatable, call))
     } catch (e: CancellationException) {
-        throw e
+        // Also thrown when the session changed under the edit. It may have arrived, so it is reported, not repeated.
+        currentCoroutineContext().ensureActive()
+        Result.failure(IllegalStateException("The YouTube session changed while saving", e))
     } catch (e: Exception) {
         Result.failure(e)
     }

@@ -3,9 +3,9 @@ package com.lyrenne.desktop.playback
 import com.lyrenne.desktop.Platform
 import com.lyrenne.desktop.download.DownloadManager
 import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.innertubexHttpClient
+import com.metrolist.innertube.innertubexLogger
 import com.metrolist.innertubex.InnerTube
-import com.metrolist.innertubex.InnerTubeLogLevel
-import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
@@ -13,17 +13,13 @@ import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.models.YouTubeLocale
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.net.Proxy
 
@@ -46,46 +42,23 @@ object StreamExtraction {
     private const val TRIES = 3
 
     private class Engine(proxy: Proxy?, proxyAuth: String?) {
-        val http = HttpClient(OkHttp) {
-            engine {
-                config {
-                    proxy?.let { proxy(it) }
-                    proxyAuth?.let { auth ->
-                        proxyAuthenticator { _, response ->
-                            // Answering the same refusal twice would loop
-                            if (response.request.header("Proxy-Authorization") != null) null
-                            else response.request.newBuilder().header("Proxy-Authorization", auth).build()
-                        }
-                    }
-                }
-            }
-            install(HttpTimeout) {
-                requestTimeoutMillis = 60_000
-                connectTimeoutMillis = 10_000
-                socketTimeoutMillis = 15_000
-            }
-            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        }
+        val http = innertubexHttpClient(proxy, proxyAuth)
 
         // One player script cache for both, but a session each: the signed-out one never sees a cookie
-        val cipher = YouTubeCipherService(http, logger = logger)
-        val signedIn = InnerTube(http, logger = logger)
-        val signedOut = InnerTube(http, logger = logger)
+        val cipher = YouTubeCipherService(http, logger = innertubexLogger)
+        val signedIn = InnerTube(http, logger = innertubexLogger)
+        val signedOut = InnerTube(http, logger = innertubexLogger)
         /** Edits only. Apart from [signedIn], because edits may drop the account id YouTube refuses. */
-        val editor = InnerTube(http, logger = logger)
-        val extractors = mapOf(false to extractor(signedIn), true to extractor(signedOut))
+        val editor = InnerTube(http, logger = innertubexLogger)
+        val extractors = mapOf(false to extractor(signedIn, config(signedIn)), true to extractor(signedOut, config(signedOut)))
+        val editorConfig = config(editor)
 
-        private fun extractor(tube: InnerTube) =
-            InnerTubeExtractor(YtConfigParserImpl(http, tube, logger = logger, cipherService = cipher), cipher, tube, logger = logger)
+        private fun config(tube: InnerTube) = YtConfigParserImpl(http, tube, logger = innertubexLogger, cipherService = cipher)
+        private fun extractor(tube: InnerTube, config: YtConfigParserImpl) = InnerTubeExtractor(config, cipher, tube, logger = innertubexLogger)
 
         fun close() {
             signedIn.close(); signedOut.close(); editor.close(); http.close()
         }
-    }
-
-    /** Message only: an event's details may carry what the library treats as private. */
-    private val logger = InnerTubeLogger { event ->
-        if (event.level == InnerTubeLogLevel.WARN || event.level == InnerTubeLogLevel.ERROR) Timber.d("innertubex ${event.tag}: ${event.message}")
     }
 
     private var engine: Pair<Pair<Proxy?, String?>, Engine>? = null
@@ -111,6 +84,17 @@ object StreamExtraction {
     internal fun editor(): InnerTube = engine().editor.also {
         it.locale = YouTubeLocale(gl = YouTube.locale.gl, hl = YouTube.locale.hl)
         it.replaceSession(YouTube.cookie, YouTube.visitorData, YouTube.dataSyncId, YouTube.authUser, useLoginForBrowse = false)
+    }
+
+    /** The current player script's timestamp, which YouTube wants before it answers a web player request in full. */
+    suspend fun signatureTimestamp(videoId: String): Int? = try {
+        engine().editorConfig.fetchConfig(videoId).signatureTimestamp
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: Exception) {
+        Timber.i("No player timestamp: ${e::class.simpleName}")
+        null
     }
 
     /** What the quality setting means here. The library picks by kind, not by a bitrate. */
@@ -158,7 +142,10 @@ object StreamExtraction {
                 Timber.i("Stream $videoId: innertubex ${stream.profileId}$tag stream refused, HTTP ${code ?: "unreachable"}")
                 if (!excluded.add(stream.profileId)) return null
             } catch (e: CancellationException) {
-                throw e
+                // The library also cancels a lookup when the account's cookies are refreshed under it. Only
+                // when this lookup itself was cancelled is that the end; else ask again as the new session.
+                currentCoroutineContext().ensureActive()
+                Timber.i("Stream $videoId: innertubex$tag session changed, asking again")
             } catch (e: StreamResolveException) {
                 Timber.i("Stream $videoId: innertubex$tag says ${e.reason}")
                 return null

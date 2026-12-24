@@ -1,6 +1,6 @@
 package com.lyrenne.desktop.movein
 
-import io.ktor.client.plugins.ResponseException
+import com.metrolist.innertubex.InnerTubeHttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -71,6 +71,6 @@ class PatientSearch(
         private const val RETRY_MS = 1000L
         internal val PAUSES_MS = listOf(15_000L, 45_000L)
 
-        fun isYouTubeRefusal(e: Throwable) = e is ResponseException && e.response.status.value in setOf(403, 429)
+        fun isYouTubeRefusal(e: Throwable) = e is InnerTubeHttpException && e.status.value in setOf(403, 429)
     }
 }

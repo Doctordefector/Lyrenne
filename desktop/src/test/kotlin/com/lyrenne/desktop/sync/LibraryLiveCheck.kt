@@ -200,7 +200,7 @@ class LibraryLiveCheck {
         suspend fun left() = YouTube.library("FEmusic_liked_playlists").getOrThrow().items.filter { ours.matches(it.title) }
         val found = left()
         println("leftovers: ${found.map { it.title }}")
-        found.forEach { YouTube.deletePlaylist(it.id).getOrThrow() }
+        found.forEach { YouTubeEdits.live.deletePlaylist(it.id).getOrThrow() }
         eventually("leftovers now", 0) { left().size }
     }
 }

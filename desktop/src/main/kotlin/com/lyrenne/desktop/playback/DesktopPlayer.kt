@@ -700,6 +700,13 @@ class DesktopPlayer {
         return try {
             // Signed out, nothing else sets the visitor ID most clients now insist on
             com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
+
+            // innertubex first; the old client chain below only when it has nothing
+            StreamExtraction.find(videoId, StreamExtraction.qualityFor(PreferencesManager.preferences.value.audioQuality.bitrate), skip)?.let { found ->
+                lastStreamClient = videoId to found.profile
+                _state.value = _state.value.copy(error = null)
+                return found.url
+            }
             var unchecked: Pair<String, String>? = null
 
             // One pass over the clients. Returns a URL that passed its check, else null, keeping

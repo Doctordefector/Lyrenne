@@ -4,7 +4,7 @@
 Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop (JVM).
 - **Upstream**: https://github.com/MetrolistGroup/Metrolist (innertube synced to upstream/main @ 9285e7a96, after v13.6.3, on 2026-08-21; other shared modules unchanged since v13.6.0; upstream is in maintenance mode)
 - **Don't sync upstream past `9285e7a96` without a plan** (checked 2026-10-26): upstream moved most of `innertube` into an external library, InnerTubeX, and deleted `shazamkit`. The documented copy-the-module sync would break stream playback, downloads and song recognition here; adopting InnerTubeX is a port of its own
-  - Checked again 2026-12-24: our `innertube` is still the last version that module had. Its successor is `MetrolistGroup/innertubex` (JitPack, v0.14.0, JVM target available). It is a different API (raw `InnerTube` plus parsed pages, no `YouTube` object) and 31 files here import the old one, so it is a port. Until then, carry fixes over by hand: the web and TV client versions came from its `YouTubeClient.kt` that day
+  - Checked again 2026-12-24: our `innertube` is still the last version that module had. Its successor is `MetrolistGroup/innertubex` (JitPack, v0.14.0, JVM target available). It is a different API (raw `InnerTube` plus parsed pages, no `YouTube` object) and 31 files here import the old one, so it is a port, under way (see Moving to innertubex). Until then, carry fixes over by hand: the web and TV client versions came from its `YouTubeClient.kt` that day
   - Sync method: `git checkout upstream/main -- innertube`, delete files upstream removed, then re-apply the thumbnail empty-defaults patch (see InnerTube modifications below). The old accountIndex patch is gone: upstream replaced it with `authUser` (AuthManager sets `YouTube.authUser`)
   - Stream URLs are deobfuscated through NewPipeUtils (signatureCipher + n throttle param) in DesktopPlayer and DownloadManager, using the MetrolistExtractor fork at commit f0a00f5. That commit builds on openjdk17, which JVM 21 accepts. Do NOT bump to the fork's 3cd3341: it builds on openjdk25 and Gradle refuses it for our JVM 21 toolchain
   - kizzy module: upstream deleted it; our copy remains in repo but is NO LONGER compiled into desktop (was never referenced — desktop Discord RPC is the named-pipe DiscordRPC.kt)
@@ -220,6 +220,21 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 | InnerTube.onBehalfOfUserRejected, withRetry | Since 2026-12 YouTube answers `400 INVALID_ARGUMENT` to playlist writes (create, add, rename) whose context carries `onBehalfOfUser` for an ordinary account; the same request without it succeeds (checked live). Every request goes out with it until one is refused that way, then `withRetry` retries once without it and leaves it out for the session (reset when `dataSyncId` changes, so a brand account is asked again). Re-apply after every upstream sync |
 | YouTube.uploadCustomThumbnailLink | Takes the upload id from either header YouTube uses and ignores unknown fields in the upload's answer, as innertubex does. Re-apply after every upstream sync |
 | InnerTube.browse, YouTube.playlist / playlistContinuation | `anonymous` flag sends a browse signed out even when `useLoginForBrowse` is on. The owner's view of a playlist with voting on stops at 100 songs with no next-page token, the signed-out view pages normally (issue #20), so `loadPlaylistFirstPage` (PlaylistScreen.kt) pages that case signed out. Re-apply after every upstream sync |
+
+### Moving to innertubex
+
+One stage at a time, each with the old code still behind it until it has shipped and held up.
+
+1. **Streams: done** (`playback/StreamExtraction.kt`). `DesktopPlayer.getStreamUrl` and
+   `DownloadManager.getStreamInfo` ask it first, then walk the old client chain. SABR, HLS and
+   range-bounded streams are off because VLC and the downloader need a plain URL, and each URL still
+   passes `streamStatus`. Two sessions share one player-script cache; the signed-out one never gets a
+   cookie. The library names clients by profile (`VISIONOS_0_1__nopo`), which is what `skip` takes.
+   `StreamExtractionSmokeTest` runs it live, signed out.
+2. Play reports and library writes (likes, playlists, covers). The `onBehalfOfUser` retry must come
+   along: innertubex sends the field and does not retry without it.
+3. Browsing, search, home, library sync. The largest part: its page models differ from ours.
+4. Delete `innertube/`, NewPipeUtils and the MetrolistExtractor dependency.
 
 ### Build
 - **CI builds with Amazon Corretto 21** (setup-java, all three workflows). It was Temurin until 2.28.0, when a breach of Adoptium's CI (2026-12-24) took their API offline. The JDK is not only a build tool: jlink puts it in every package, so changing it changes what ships. The smoke tests print its vendor (`java: Amazon.com Inc. ...`)

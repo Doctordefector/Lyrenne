@@ -79,6 +79,8 @@ dependencies {
     // Shared module dependencies
     implementation(libs.brotli)
     implementation(libs.extractor) { exclude(group = "com.google.protobuf") }
+    // Upstream's successor to innertube. Streams come from it first, the rest still uses innertube
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
     implementation(libs.ktor.client.cio) // Used by lrclib
 
     // Image loading for desktop

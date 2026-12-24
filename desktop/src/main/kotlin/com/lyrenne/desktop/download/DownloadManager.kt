@@ -534,6 +534,11 @@ object DownloadManager {
     internal suspend fun getStreamInfo(videoId: String): StreamInfo? {
         // Signed out, nothing else sets the visitor ID most clients now insist on
         com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
+
+        // innertubex first; the old client chain below only when it has nothing
+        com.lyrenne.desktop.playback.StreamExtraction.find(
+            videoId, com.metrolist.innertubex.extraction.AudioQuality.HIGH, signedOutOnly = refuseSignedInForTest
+        )?.let { return StreamInfo(rangedUrl(it.url, 0, it.contentLength), it.contentLength, it.url) }
         var unchecked: StreamInfo? = null
 
         // One pass over the clients: a StreamInfo that passed its check, else null.

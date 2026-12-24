@@ -72,22 +72,22 @@ class PlaylistCoverRunCheck {
         YouTube.authUser = c.accountIndex.toString()
         YouTube.dataSyncId = c.dataSyncId.substringBefore("||").takeIf { it.isNotBlank() }
 
-        val id = YouTube.createPlaylist("Lyrenne cover check")
+        val id = YouTubeEdits.live.createPlaylist("Lyrenne cover check").getOrThrow()
         try {
-            val set = YouTube.uploadCustomThumbnailLink(id, jpeg())
+            val set = YouTubeEdits.live.setCover(id, jpeg())
             println("set: $set")
             set.getOrThrow()
             delay(3_000)
             val shown = YouTube.playlist(id).getOrThrow().playlist.thumbnail
             println("playlist now shows: $shown")
             assertTrue("not recognised as a chosen cover: $shown", PlaylistCovers.isCustom(shown))
-            val removed = YouTube.removeThumbnailPlaylist(id)
+            val removed = YouTubeEdits.live.removeCover(id)
             println("removed: $removed")
             removed.getOrThrow()
             delay(3_000)
             assertEquals(false, PlaylistCovers.isCustom(YouTube.playlist(id).getOrThrow().playlist.thumbnail))
         } finally {
-            println("deleted: ${YouTube.deletePlaylist(id).isSuccess}")
+            println("deleted: ${YouTubeEdits.live.deletePlaylist(id).isSuccess}")
         }
     }
 }

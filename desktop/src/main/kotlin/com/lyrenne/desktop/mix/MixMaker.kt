@@ -202,7 +202,7 @@ object MixMaker {
         var failures = 0
         if (remote) {
             for ((i, s) in mix.songs.withIndex()) {
-                if (runCatching { YouTube.addToPlaylist(id, s.id).getOrThrow() }.isFailure) failures++
+                if (runCatching { com.lyrenne.desktop.sync.YouTubeEdits.live.addToPlaylist(id, s.id).getOrThrow() }.isFailure) failures++
                 onProgress(i + 1)
                 delay(200)
             }

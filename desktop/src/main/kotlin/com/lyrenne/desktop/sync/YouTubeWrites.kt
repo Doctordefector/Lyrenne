@@ -62,7 +62,7 @@ object YouTubeWrites {
 
     fun addToPlaylist(playlistId: String, videoId: String) {
         if (!isRemote(playlistId)) return
-        push("add to playlist") { YouTube.addToPlaylist(playlistId, videoId) }
+        push("add to playlist") { YouTubeEdits.live.addToPlaylist(playlistId, videoId) }
     }
 
     /**
@@ -85,7 +85,7 @@ object YouTubeWrites {
             setVideoId ?: return@push Result.failure<Unit>(
                     IllegalStateException("song not found in remote playlist")
                 )
-            YouTube.removeFromPlaylist(playlistId, videoId, setVideoId)
+            YouTubeEdits.live.removeFromPlaylist(playlistId, videoId, setVideoId)
         }
     }
 
@@ -104,7 +104,7 @@ object YouTubeWrites {
         likeSettledAt[videoId] = Long.MAX_VALUE
         push(if (liked) "like song" else "unlike song") {
             try {
-                YouTube.likeVideo(videoId, liked)
+                YouTubeEdits.live.likeVideo(videoId, liked)
             } finally {
                 likeSettledAt[videoId] = System.currentTimeMillis()
             }
@@ -113,7 +113,7 @@ object YouTubeWrites {
 
     fun renamePlaylist(playlistId: String, name: String) {
         if (!isRemote(playlistId)) return
-        push("rename playlist") { YouTube.renamePlaylist(playlistId, name) }
+        push("rename playlist") { YouTubeEdits.live.renamePlaylist(playlistId, name) }
     }
 
     /** When a playlist was removed here. YouTube's listing can still carry it for a little while. */
@@ -136,11 +136,11 @@ object YouTubeWrites {
                     _lastError.value = "Sign in to remove \"${playlist.name}\" from your YouTube account."
                     return@launch
                 }
-                val result = if (removal == PlaylistRemoval.DELETE_OWN) YouTube.deletePlaylist(playlist.id)
-                    else YouTube.likePlaylist(playlist.id, false)
+                val result = if (removal == PlaylistRemoval.DELETE_OWN) YouTubeEdits.live.deletePlaylist(playlist.id)
+                    else YouTubeEdits.live.likePlaylist(playlist.id, false)
                 val failure = result.exceptionOrNull()
                 // 404: already gone on YouTube, which is what was asked for.
-                val gone = (failure as? io.ktor.client.plugins.ClientRequestException)?.response?.status?.value == 404
+                val gone = (failure as? EditRefusedException)?.status == 404
                 if (failure != null && !gone) {
                     Timber.w("Remove playlist failed ($removal): ${failure.message}")
                     _lastError.value = "YouTube didn't remove \"${playlist.name}\", so it is still here: ${failure.message?.take(120)}"
@@ -166,7 +166,7 @@ object YouTubeWrites {
         val name = requested.trim().ifBlank { "New playlist" }
         if (isLoggedIn) {
             val remoteId = withContext(Dispatchers.IO) {
-                runCatching { YouTube.createPlaylist(name) }
+                YouTubeEdits.live.createPlaylist(name)
                     .onFailure {
                         Timber.w("YouTube create playlist failed: ${it.message}")
                         _lastError.value = refusalMessage("the new playlist", it) + " It was saved in Lyrenne; open it and press Put on YouTube to try again."
@@ -242,16 +242,15 @@ object YouTubeWrites {
                 require(!isRemote(localId)) { "This playlist is already on YouTube" }
                 val playlist = DatabaseHelper.getPlaylistById(localId).first() ?: error("Playlist not found")
                 val songs = DatabaseHelper.getSongsForPlaylist(localId).first()
-                val remoteId = runCatching { YouTube.createPlaylist(playlist.name) }.getOrElse { e ->
+                val remoteId = YouTubeEdits.live.createPlaylist(playlist.name).getOrElse { e ->
                     Timber.w("Put on YouTube: create failed: ${e.message}")
                     _lastError.value = refusalMessage("the playlist", e)
                     throw IllegalStateException(refusalMessage("the playlist", e))
                 }
                 var refused = 0
                 songs.forEachIndexed { i, song ->
-                    val r = YouTube.addToPlaylist(remoteId, song.id)
-                    // runCatching inside addToPlaylist also catches a cancellation; never count that
-                    // as YouTube refusing a song, and never swap the local copy after one.
+                    val r = YouTubeEdits.live.addToPlaylist(remoteId, song.id)
+                    // Stopped halfway: never swap the local copy.
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (r.isFailure) {
                         if (refused == 0) Timber.w("Put on YouTube: a song was refused: ${r.exceptionOrNull()?.message?.take(200)}")

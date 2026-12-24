@@ -71,13 +71,15 @@ object StreamExtraction {
         val cipher = YouTubeCipherService(http, logger = logger)
         val signedIn = InnerTube(http, logger = logger)
         val signedOut = InnerTube(http, logger = logger)
+        /** Edits only. Apart from [signedIn], because edits may drop the account id YouTube refuses. */
+        val editor = InnerTube(http, logger = logger)
         val extractors = mapOf(false to extractor(signedIn), true to extractor(signedOut))
 
         private fun extractor(tube: InnerTube) =
             InnerTubeExtractor(YtConfigParserImpl(http, tube, logger = logger, cipherService = cipher), cipher, tube, logger = logger)
 
         fun close() {
-            signedIn.close(); signedOut.close(); http.close()
+            signedIn.close(); signedOut.close(); editor.close(); http.close()
         }
     }
 
@@ -102,6 +104,13 @@ object StreamExtraction {
         current.signedIn.replaceSession(YouTube.cookie, YouTube.visitorData, YouTube.dataSyncId, YouTube.authUser, useLoginForBrowse = false)
         current.signedOut.locale = locale
         return current
+    }
+
+    /** The signed-in session [com.lyrenne.desktop.sync.YouTubeEdits] writes through, set to the current account. */
+    @Synchronized
+    internal fun editor(): InnerTube = engine().editor.also {
+        it.locale = YouTubeLocale(gl = YouTube.locale.gl, hl = YouTube.locale.hl)
+        it.replaceSession(YouTube.cookie, YouTube.visitorData, YouTube.dataSyncId, YouTube.authUser, useLoginForBrowse = false)
     }
 
     /** What the quality setting means here. The library picks by kind, not by a bitrate. */

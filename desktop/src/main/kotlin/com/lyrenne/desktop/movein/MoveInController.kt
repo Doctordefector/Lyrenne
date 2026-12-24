@@ -345,7 +345,7 @@ object MoveInController {
             if (isRemote) {
                 // One at a time and in order, so the YouTube copy has the same order
                 for ((i, c) in songs.withIndex()) {
-                    val result = runCatching { YouTube.addToPlaylist(id, c.videoId).getOrThrow() }
+                    val result = runCatching { com.lyrenne.desktop.sync.YouTubeEdits.live.addToPlaylist(id, c.videoId).getOrThrow() }
                     if (result.isFailure) {
                         // The first refusal says why; the rest would only repeat it.
                         if (failures == 0) Timber.w("Move in: YouTube refused a song: ${result.exceptionOrNull()?.message?.take(200)}")

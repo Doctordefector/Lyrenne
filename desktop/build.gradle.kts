@@ -59,6 +59,7 @@ tasks.named<ProcessResources>("processResources") {
 
 dependencies {
     testImplementation(libs.junit)
+    testImplementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
     // Compose Desktop
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)

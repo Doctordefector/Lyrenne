@@ -231,7 +231,8 @@ One stage at a time, each with the old code still behind it until it has shipped
    passes `streamStatus`. Two sessions share one player-script cache; the signed-out one never gets a
    cookie. The library names clients by profile (`VISIONOS_0_1__nopo`), which is what `skip` takes.
    `StreamExtractionSmokeTest` runs it live, signed out.
-2. **Likes and playlist edits: done** (`sync/YouTubeEdits.kt`), covers included. innertubex returns a
+2. **Likes and playlist edits: done** (`sync/YouTubeEdits.kt`). Covers are not: innertubex 0.14.0
+   leaves `imageKey` out and YouTube refuses the edit with 400, so they stay on `innertube`. innertubex returns a
    refused edit as an ordinary response, so `YouTubeEdits` checks every status and fails with
    `EditRefusedException`; never call the library's write functions directly. It also carries the
    `onBehalfOfUser` retry, remembered per account. A dropped connection repeats a like, rename or

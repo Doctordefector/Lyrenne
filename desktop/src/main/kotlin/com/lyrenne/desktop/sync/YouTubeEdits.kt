@@ -1,7 +1,6 @@
 package com.lyrenne.desktop.sync
 
 import com.lyrenne.desktop.playback.StreamExtraction
-import com.metrolist.innertube.models.response.EditPlaylistResponse
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeClient.Companion.WEB_REMIX
 import io.ktor.client.statement.HttpResponse
@@ -27,13 +26,16 @@ class EditRefusedException(val status: Int, reason: String?) :
  *
  * innertubex hands a refused edit back as an ordinary response, so every answer is checked here:
  * unchecked, a failed edit would look like it worked.
+ *
+ * Covers are not here on purpose: innertubex 0.14.0 leaves `imageKey` out of the cover edit and
+ * YouTube refuses it with 400 (checked live). They stay on `innertube` until that is fixed there.
  */
 class YouTubeEdits internal constructor(private val tube: () -> InnerTube) {
     companion object {
         /** The signed-in account's edits. */
         val live = YouTubeEdits { StreamExtraction.editor() }
 
-        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        private val json = Json { ignoreUnknownKeys = true }
         private const val TRIES = 3
     }
 
@@ -68,19 +70,6 @@ class YouTubeEdits internal constructor(private val tube: () -> InnerTube) {
             val id = json.parseToJsonElement(body).jsonObject["playlistId"] as? JsonPrimitive
             checkNotNull(id?.content?.takeIf(String::isNotBlank)) { "YouTube gave no id for the new playlist" }
         }
-
-    /** The new cover's URL, or null when YouTube took it without saying. */
-    suspend fun setCover(playlistId: String, jpeg: ByteArray): Result<String?> =
-        edit(repeatable = true) { it.setPlaylistThumbnail(WEB_REMIX, playlistId, jpeg) }.map(::coverIn)
-
-    suspend fun removeCover(playlistId: String): Result<String?> =
-        edit(repeatable = true) { it.removePlaylistThumbnail(WEB_REMIX, playlistId) }.map(::coverIn)
-
-    /** The edit is done by now, so an answer that does not read costs the URL and nothing else. */
-    private fun coverIn(body: String): String? = runCatching {
-        json.decodeFromString<EditPlaylistResponse>(body).newHeader?.musicEditablePlaylistDetailHeaderRenderer
-            ?.header?.musicResponsiveHeaderRenderer?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
-    }.getOrNull()
 
     /**
      * [repeatable]: doing it twice ends the same as doing it once, so a dropped connection is tried

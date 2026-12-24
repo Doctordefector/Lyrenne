@@ -15,8 +15,6 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -106,21 +104,5 @@ class YouTubeEditsTest {
         assertEquals("PLnew", edits { _, _ -> json("""{"playlistId":"PLnew"}""") }.createPlaylist("Mine").getOrThrow())
         assertTrue("PRIVATE" in sent.last().second)
         assertTrue(edits { _, _ -> json("{}") }.createPlaylist("Mine").isFailure)
-    }
-
-    @Test fun `a cover goes up in three steps, and an unreadable answer is still a success`() = runBlocking {
-        val e = edits { request, _ ->
-            when {
-                request.headers["X-Goog-Upload-Command"] == "start" -> respond("", headers = headersOf("X-Guploader-Uploadid", "UP"))
-                request.headers["X-Goog-Upload-Command"] == "upload, finalize" -> json("""{"encryptedBlobId":"BLOB","new":1}""")
-                else -> json("""{"newHeader":"unexpected"}""")
-            }
-        }
-        val result = e.setCover("PLx", byteArrayOf(1, 2, 3))
-        assertTrue(result.toString(), result.isSuccess)
-        assertNull(result.getOrThrow())
-        assertEquals(3, sent.size)
-        assertTrue("BLOB" in sent.last().second)
-        assertFalse("onBehalfOfUser" in sent.first().second)
     }
 }

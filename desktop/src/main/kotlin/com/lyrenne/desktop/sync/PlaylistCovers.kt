@@ -81,13 +81,13 @@ object PlaylistCovers {
 
     /** Gives [playlist] the cover [jpeg], on YouTube too when it lives there. */
     fun set(playlist: Playlist, jpeg: ByteArray) = change(playlist, "Couldn't change the cover") { remote ->
-        if (remote) uploaded(playlist.id, YouTubeEdits.live.setCover(playlist.id, jpeg).getOrThrow())
+        if (remote) uploaded(playlist.id, YouTube.uploadCustomThumbnailLink(playlist.id, jpeg).getOrThrow())
         else save(jpeg)
     }
 
     /** Back to the cover made from the playlist's songs. */
     fun remove(playlist: Playlist) = change(playlist, "Couldn't remove the cover") { remote ->
-        if (remote) uploaded(playlist.id, YouTubeEdits.live.removeCover(playlist.id).getOrThrow()) else null
+        if (remote) uploaded(playlist.id, YouTube.removeThumbnailPlaylist(playlist.id).getOrThrow()) else null
     }
 
     private fun change(playlist: Playlist, failed: String, newThumbnail: suspend (remote: Boolean) -> String?) {
@@ -135,7 +135,7 @@ object PlaylistCovers {
     suspend fun carryOver(localId: String, remoteId: String): String? {
         val stored = DatabaseHelper.getPlaylistById(localId).first()?.thumbnailUrl
         val file = stored?.takeIf { it.startsWith(LOCAL) }?.let(::localFile)?.takeIf { it.exists() } ?: return webUrl(stored)
-        return runCatching { uploaded(remoteId, YouTubeEdits.live.setCover(remoteId, file.readBytes()).getOrThrow()) }
+        return runCatching { uploaded(remoteId, YouTube.uploadCustomThumbnailLink(remoteId, file.readBytes()).getOrThrow()) }
             .onSuccess { changedAt[remoteId] = System.currentTimeMillis() }
             .onFailure { e ->
                 Timber.w("Put on YouTube: the cover was refused: $e")

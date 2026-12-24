@@ -222,6 +222,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 | InnerTube.browse, YouTube.playlist / playlistContinuation | `anonymous` flag sends a browse signed out even when `useLoginForBrowse` is on. The owner's view of a playlist with voting on stops at 100 songs with no next-page token, the signed-out view pages normally (issue #20), so `loadPlaylistFirstPage` (PlaylistScreen.kt) pages that case signed out. Re-apply after every upstream sync |
 
 ### Build
+- **CI builds with Amazon Corretto 21** (setup-java, all three workflows). It was Temurin until 2.28.0, when a breach of Adoptium's CI (2026-12-24) took their API offline. The JDK is not only a build tool: jlink puts it in every package, so changing it changes what ships. The smoke tests print its vendor (`java: Amazon.com Inc. ...`)
 - `desktop/build.gradle.kts` — Compose Desktop config, JVM 21, SQLDelight, protobuf
 - Root `settings.gradle.kts` must include `desktop` module
 - Root `build.gradle.kts` must declare Compose Desktop + Kotlin Compose plugins

@@ -12,6 +12,8 @@ import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.PlaybackState
 import com.lyrenne.desktop.playback.SongInfo
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.Color as SkColor
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Font
@@ -68,7 +70,7 @@ internal object DemoFixtures {
         val (a, b, accent) = palettes[index % palettes.size]
         fun fill(color: Int) = Paint().apply { this.color = color; isAntiAlias = true }
         fun soft(color: Int, alpha: Int) = fill(SkColor.withA(color, alpha))
-        c.drawRect(Rect.makeWH(s, s), Paint().apply { shader = Shader.makeLinearGradient(Point(0f, 0f), Point(0f, s), intArrayOf(b, a)) })
+        c.drawRect(Rect.makeWH(s, s), Paint().apply { shader = Shader.makeLinearGradient(Point(0f, 0f), Point(0f, s), Gradient(Gradient.Colors(arrayOf(Color4f(b), Color4f(a)), tileMode = org.jetbrains.skia.FilterTileMode.CLAMP))) })
         val rnd = java.util.Random(index * 31L + 5)
         when (if (index == 0) 0 else 1 + index % 4) {
             0 -> { // 1987, in type
@@ -83,10 +85,10 @@ internal object DemoFixtures {
             1 -> { // sun over ridges
                 c.drawCircle(300f, 250f, 135f, fill(accent))
                 repeat(3) { l ->
-                    val path = org.jetbrains.skia.Path().moveTo(0f, s)
+                    val path = org.jetbrains.skia.PathBuilder().moveTo(0f, s)
                     var x = 0f
                     while (x <= s) { path.lineTo(x, 340f + l * 75f + 45f * kotlin.math.sin(x / (70f + l * 25f) + index + l)); x += 6f }
-                    c.drawPath(path.lineTo(s, s).closePath(), soft(b, 120 + l * 55))
+                    c.drawPath(path.lineTo(s, s).closePath().detach(), soft(b, 120 + l * 55))
                 }
             }
             2 -> repeat(7) { i -> // rings

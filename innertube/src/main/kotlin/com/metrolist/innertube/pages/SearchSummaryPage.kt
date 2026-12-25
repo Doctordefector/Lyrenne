@@ -325,10 +325,8 @@ data class SearchSummaryPage(
                 renderer.isSong -> {
                     // Extract library tokens using the new method that properly handles multiple toggle items
                     val libraryTokens = PageHelper.extractLibraryTokensFromMenuItems(renderer.menu?.menuRenderer?.items)
-                    val metadataRuns = renderer.flexColumns
-                        .drop(1)
-                        .flatMap { it.musicResponsiveListItemFlexColumnRenderer.text?.runs.orEmpty() }
-                    val artists = PageHelper.extractArtists(metadataRuns).ifEmpty { fallbackArtists }
+                    val metadataRuns = PageHelper.metadataRuns(renderer.flexColumns)
+                    val artists = PageHelper.extractArtists(metadataRuns, known = fallbackArtists)
                     val albumRun = PageHelper.extractRuns(renderer.flexColumns, "MUSIC_PAGE_TYPE_ALBUM").firstOrNull()
 
                     SongItem(

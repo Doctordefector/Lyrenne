@@ -170,7 +170,15 @@ object PageHelper {
         }
     }
 
-    fun extractArtists(runs: List<Run>?): List<Artist> {
+    /** Everything in a row after its title, each column kept apart: a play count is not part of the credit beside it. */
+    fun metadataRuns(columns: List<FlexColumn>): List<Run> =
+        columns.drop(1).flatMapIndexed { index, column ->
+            val runs = column.musicResponsiveListItemFlexColumnRenderer.text?.runs.orEmpty()
+            if (index == 0) runs else listOf(Run(" • ", null)) + runs
+        }
+
+    /** [known] is who the row belongs to when it links to nobody, as under an artist's top result. */
+    fun extractArtists(runs: List<Run>?, known: List<Artist> = emptyList()): List<Artist> {
         val sections = runs.orEmpty().splitBySeparator()
         val linkedArtists = sections.flatMap { section ->
             val expandedRuns = section.splitArtistsByConjunction()
@@ -187,14 +195,13 @@ object PageHelper {
             }
         }
         if (linkedArtists.isNotEmpty()) return linkedArtists
+        if (known.isNotEmpty()) return known
 
         return sections.firstNotNullOfOrNull { section ->
             section
                 .splitArtistsByConjunction()
                 .filter { run ->
                     run.navigationEndpoint?.browseEndpoint == null &&
-                        run.text.isNotBlank() &&
-                        run.text.trim() != "," &&
                         !run.text.isMetadataText()
                 }
                 .map { Artist(it.text.trim(), null) }
@@ -219,7 +226,9 @@ object PageHelper {
             value.matches(Regex("""(?:19|20)\d{2}""")) ||
             lower in setOf("song", "video", "single", "album", "episode", "playlist", "podcast") ||
             lower.contains("monthly audience") ||
-            lower.matches(Regex("""\d[\d.,]*[kmb]?\s*(?:views?|plays?|likes?|subscribers?)"""))
+            // Counts in every language: a number, then a no-break space.
+            value.matches(Regex("""\d[\d.,]*\u00a0.*""")) ||
+            lower.matches(Regex("""\d[\d.,]*(?:k|m|bn?)?\s*(?:views?|plays?|likes?|subscribers?)"""))
     }
 
     private fun String.isDurationText(): Boolean =

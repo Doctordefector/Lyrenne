@@ -134,7 +134,7 @@ fun LibraryScreen(
 
     // Load artist names map (batch load for efficiency)
     var artistNamesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(librarySongs) {
+    LaunchedEffect(librarySongs, downloadedSongs) {
         withContext(Dispatchers.IO) {
             artistNamesMap = DatabaseHelper.getAllSongArtistNames()
         }

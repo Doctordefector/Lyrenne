@@ -65,6 +65,10 @@ object BetterLyrics {
         if (response.status == HttpStatusCode.OK) {
             val ttml = response.body<TTMLResponse>().ttml?.trim()?.takeIf { it.isNotEmpty() }
             ttml
+        } else if (response.status == HttpStatusCode.Unauthorized) {
+            // Without an API key it only serves songs it already has, so this is "no lyrics here"
+            Timber.tag(TAG).d("Not in BetterLyrics' cache: $title by $artist")
+            null
         } else {
             Timber.tag(TAG).w("API returned status: ${response.status}")
             null

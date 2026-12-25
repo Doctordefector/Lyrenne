@@ -178,6 +178,7 @@ fun TrayPanel(
                             if (isPlaying) "Pause" else "Play",
                             Modifier.size(24.dp)
                         )
+                        LoadingRing(player.loading.collectAsState().value, 40.dp)
                     }
                     IconButton(
                         onClick = { scope.launch { player.playNext() } },

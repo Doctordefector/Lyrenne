@@ -123,6 +123,9 @@ data class SongInfo(
     val suggested: Boolean = false
 )
 
+/** How long a song has to stay on before the next one's stream is looked up. */
+private const val PREFETCH_DELAY_MS = 750L
+
 /** How many songs [PlaybackState.recentlyPlayed] keeps. */
 private const val RECENTLY_PLAYED_MAX = 10
 
@@ -181,6 +184,14 @@ fun SongInfo.knownDurationMs(): Long = when {
     else -> 0L
 }
 
+/**
+ * Lines VLC logs as errors on every start though nothing is wrong (issue #37). Taken for the cause,
+ * they stood in the "Playback failed" message in place of the real one, which comes later.
+ */
+internal fun isVlcNoise(module: String?, message: String): Boolean =
+    (module == "avcodec" && message.startsWith("Unknown option \"")) ||
+        (message.startsWith("option ") && message.endsWith(" does not exist"))
+
 /** Sleep timer state: either a wall-clock deadline or end-of-current-track */
 data class SleepTimerState(
     val endsAtMillis: Long? = null,
@@ -203,6 +214,10 @@ class DesktopPlayer {
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    private val _loading = MutableStateFlow(false)
+    /** The song asked for is waiting for its stream; the one before it plays on until then. */
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
     private val queue = mutableListOf<SongInfo>()
     private val originalQueue = mutableListOf<SongInfo>() // For unshuffle
@@ -263,6 +278,8 @@ class DesktopPlayer {
     /** A YouTube stream for a song. Swapped out by tests; nothing else touches it. */
     internal var streamFor: suspend (videoId: String) -> String? = { id -> getStreamUrl(id) }
 
+    private val streams = StreamUrls(scope) { id -> streamFor(id) }
+
     init {
         // Switching autoplay off takes back the songs it already queued. Otherwise a queue it had
         // topped up would keep playing its picks for hours after the user said stop.
@@ -297,7 +314,9 @@ class DesktopPlayer {
         private val nativeLog = NativeLog(libvlcInstance).apply {
             setLevel(LogLevel.WARNING)
             addLogListener { level, module, _, _, _, _, _, message ->
-                if (level == LogLevel.ERROR) {
+                if (isVlcNoise(module, message)) {
+                    Timber.d("VLC [$module] $message")
+                } else if (level == LogLevel.ERROR) {
                     // vlcj raises this sentinel when its own vsnprintf pass fails; it carries
                     // nothing and would displace the real reason. First real error per attempt
                     // wins for the banner: it is the root cause (e.g. the HTTP 403), every later
@@ -464,9 +483,12 @@ class DesktopPlayer {
                 // then refused.
                 val s = _state.value
                 val song = s.currentSong
-                if (song != null && recoveredSongId != song.id) {
-                    recoveredSongId = song.id
-                    scope.launch { recoverStream(song, s.position, detail) }
+                // A URL kept from earlier may simply have gone stale (another network, a VPN), which
+                // says nothing about its client. Replacing it does not use up the one recovery.
+                val kept = playingKeptUrl
+                if (song != null && (kept || recoveredSongId != song.id)) {
+                    if (kept) playingKeptUrl = false else recoveredSongId = song.id
+                    scope.launch { recoverStream(song, s.position, detail, kept) }
                     return
                 }
                 _state.value = _state.value.copy(
@@ -480,14 +502,24 @@ class DesktopPlayer {
     // One recovery per start of a song (reset in playMedia), so a stream that keeps dying fails normally on the second
     @Volatile private var recoveredSongId: String? = null
 
-    private suspend fun recoverStream(song: SongInfo, atMs: Long, detail: String?) {
+    /** VLC was given a URL found before this start, not one fresh from YouTube. */
+    @Volatile private var playingKeptUrl = false
+
+    private suspend fun recoverStream(song: SongInfo, atMs: Long, detail: String?, kept: Boolean) {
         // A download that fails will fail again; only streams go stale. Refused at the start, the
         // client that gave the URL is skipped; died mid-song, the same client is fine.
-        val refused = lastStreamClient?.takeIf { atMs == 0L && it.first == song.id }?.second
-        val media = when {
-            downloadedFileFor(song.id) != null -> null
-            refused != null -> getStreamUrl(song.id, skip = setOf(refused))
-            else -> streamFor(song.id)
+        val refused = streamClients[song.id]?.takeIf { atMs == 0L && !kept }
+        streams.forget(song.id)
+        val media = try {
+            when {
+                downloadedFileFor(song.id) != null -> null
+                refused != null -> getStreamUrl(song.id, skip = setOf(refused))?.also { streams.keep(song.id, it) }
+                else -> streams.lookup(song.id).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // getStreamUrl logged it
         }
         if (media == null) {
             _state.value = _state.value.copy(isPlaying = false, error = detail?.let { "Playback failed: $it" } ?: "Playback failed")
@@ -588,7 +620,7 @@ class DesktopPlayer {
 
     private suspend fun playSingle(song: SongInfo, radio: Boolean): Boolean {
         val request = startRequests.incrementAndGet()
-        val media = mediaFor(song) ?: return false
+        val media = mediaFor(song, request) ?: return false
         // A newer start (another click, a hotkey, the remote) arrived while this one resolved.
         if (request != startRequests.get()) return true
         resetAutoplay(radio)
@@ -618,7 +650,7 @@ class DesktopPlayer {
 
         val song = songs[startIndex]
         val request = startRequests.incrementAndGet()
-        val media = mediaFor(song)
+        val media = mediaFor(song, request)
         if (media != null && request == startRequests.get()) playMedia(media, song)
 
         _state.value = _state.value.copy(
@@ -647,13 +679,6 @@ class DesktopPlayer {
     }
 
     /**
-     * Where [song] plays from: its downloaded file when it has one, otherwise a YouTube stream, and
-     * null when it has neither. Every path that starts a song comes through here. They all used to
-     * stream, and only a click in the Downloads tab played the file, so a downloaded song reached
-     * any other way (an album, a playlist, Next, a restored queue) was streamed anyway, which
-     * fails offline.
-     */
-    /**
      * Every start of a song counts here. Resolving a stream takes a network round trip, so pressing
      * Next three times quickly (a hotkey, the phone remote, the button) used to start three
      * resolves that each played when it finished: in whatever order the network answered, and from
@@ -668,23 +693,73 @@ class DesktopPlayer {
     /** Resolves [song] and plays it, unless a newer start has been asked for meanwhile. */
     private suspend fun startSong(song: SongInfo): Boolean {
         val request = startRequests.incrementAndGet()
-        val media = mediaFor(song) ?: return false
+        val media = mediaFor(song, request) ?: return false
         if (request != startRequests.get()) return false
         playMedia(media, song)
         return true
     }
 
-    private suspend fun mediaFor(song: SongInfo): String? {
-        val file = downloadedFileFor(song.id) ?: return streamFor(song.id)
-        Timber.d("Playing ${song.id} from its download")
-        return file.absolutePath
+    /** What VLC opens: a file's path or a stream URL. [kept]: the URL was found before this start. */
+    private class Media(val location: String, val kept: Boolean = false)
+
+    /**
+     * Where [song] plays from: its downloaded file when it has one, otherwise a YouTube stream, and
+     * null when it has neither. Every path that starts a song comes through here. They all used to
+     * stream, and only a click in the Downloads tab played the file, so a downloaded song reached
+     * any other way (an album, a playlist, Next, a restored queue) was streamed anyway, which
+     * fails offline.
+     */
+    private suspend fun mediaFor(song: SongInfo, request: Long): Media? {
+        // Only the newest start may speak for the player
+        fun newest() = request == startRequests.get()
+        val file = downloadedFileFor(song.id)
+        if (file != null) {
+            if (newest()) _loading.value = false
+            Timber.d("Playing ${song.id} from its download")
+            return Media(file.absolutePath)
+        }
+        val kept = streams.isReady(song.id)
+        if (newest()) _loading.value = !kept
+        try {
+            val url = streams.lookup(song.id).await()
+            if (url != null) return Media(url, kept)
+            if (newest()) _state.value = _state.value.copy(error = "Could not load audio stream")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (newest()) _state.value = _state.value.copy(error = "Failed to load: ${e.message}")
+        } finally {
+            if (newest()) _loading.value = false
+        }
+        return null
     }
+
+    private var streamPrefetch: Job? = null
+
+    /**
+     * Finds the next song's stream while this one plays, so Next starts at once (issue #37). Waits a
+     * moment first, so skipping through a list does not look up every song passed on the way.
+     */
+    private fun prefetchNextStream() {
+        streamPrefetch?.cancel()
+        // A queue restored at startup makes no network call until something plays
+        if (!anythingStarted) return
+        val next = queue.getOrNull(currentIndex + 1)
+            ?: queue.firstOrNull()?.takeIf { repeatMode == RepeatMode.ALL && queue.size > 1 }
+            ?: return
+        streamPrefetch = scope.launch {
+            delay(PREFETCH_DELAY_MS)
+            if (downloadedFileFor(next.id) == null) streams.lookup(next.id)
+        }
+    }
+
+    @Volatile private var anythingStarted = false
 
     // ponytail: upstream's client chooser; kept in innertube so syncs update it for free
     private val fallbackStrategy = ContentAwareFallbackStrategy()
 
-    /** The video and client the last stream URL came from, so a URL VLC is refused can skip it. */
-    @Volatile private var lastStreamClient: Pair<String, String>? = null
+    /** The client each video's stream URL came from, so a URL VLC is refused can skip it. */
+    private val streamClients = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /**
      * Which address family YouTube bound the URL to (its `ip=` parameter), for the log only: VLC
@@ -699,7 +774,10 @@ class DesktopPlayer {
         }
     }
 
-    /** [skip]: client names not to ask, because VLC was just refused the URL one of them gave. */
+    /**
+     * Touches nothing the player shows: it also runs for a song that is only next in line.
+     * [skip]: client names not to ask, because VLC was just refused the URL one of them gave.
+     */
     private suspend fun getStreamUrl(videoId: String, skip: Set<String> = emptySet()): String? {
         return try {
             // Signed out, nothing else sets the visitor ID most clients now insist on
@@ -707,8 +785,7 @@ class DesktopPlayer {
 
             // innertubex first; the old client chain below only when it has nothing
             StreamExtraction.find(videoId, StreamExtraction.qualityFor(PreferencesManager.preferences.value.audioQuality.bitrate), skip)?.let { found ->
-                lastStreamClient = videoId to found.profile
-                _state.value = _state.value.copy(error = null)
+                streamClients[videoId] = found.profile
                 return found.url
             }
             var unchecked: Pair<String, String>? = null
@@ -772,7 +849,7 @@ class DesktopPlayer {
                         val code = withContext(Dispatchers.IO) { DownloadManager.streamStatus(streamUrl) }
                         if (code in 200..299) {
                             Timber.i("Stream $videoId via ${client.clientName}$tag (${boundFamily(streamUrl)})")
-                            lastStreamClient = videoId to client.clientName
+                            streamClients[videoId] = client.clientName
                             return streamUrl
                         }
                         Timber.i("Stream $videoId: ${client.clientName}$tag stream refused, HTTP ${code ?: "unreachable"}")
@@ -786,22 +863,19 @@ class DesktopPlayer {
                 return null
             }
 
-            pass(anonymous = false, anonVisitor = null)?.let {
-                _state.value = _state.value.copy(error = null)
-                return it
-            }
             // Signed in and every client refused: YouTube can refuse one session its streams while
             // the same network plays signed out (a real Mac, 2026-12, until it signed in again).
             // Ask once more as nobody. The library, likes and history stay signed in; only this
             // song's audio comes without the account, so a song only the account can play still fails.
-            if (YouTube.cookie != null) {
-                val visitor = com.lyrenne.desktop.auth.AuthManager.anonymousVisitorData()
-                if (visitor != null) {
-                    Timber.w("Stream $videoId: every client refused while signed in, trying signed out")
-                    pass(anonymous = true, anonVisitor = visitor)?.let {
-                        _state.value = _state.value.copy(error = null)
-                        return it
-                    }
+            // An account known to be refused goes second.
+            val signedOutFirst = StreamExtraction.sessions.signedOutFirst(YouTube.dataSyncId)
+            for (anonymous in listOf(signedOutFirst, !signedOutFirst)) {
+                if (!anonymous) {
+                    pass(anonymous = false, anonVisitor = null)?.let { return it }
+                } else if (YouTube.cookie != null) {
+                    val visitor = com.lyrenne.desktop.auth.AuthManager.anonymousVisitorData() ?: continue
+                    if (!signedOutFirst) Timber.w("Stream $videoId: every client refused while signed in, trying signed out")
+                    pass(anonymous = true, anonVisitor = visitor)?.let { return it }
                 }
             }
 
@@ -809,20 +883,17 @@ class DesktopPlayer {
             // (a proxy refusing Range, a timeout) costs a log line, not the song
             unchecked?.let { (url, clientName) ->
                 Timber.w("Stream $videoId: no stream passed its check, trying the first anyway")
-                _state.value = _state.value.copy(error = null)
-                lastStreamClient = videoId to clientName
+                streamClients[videoId] = clientName
                 return url
             }
 
             Timber.w("Could not get playable stream for $videoId")
-            _state.value = _state.value.copy(error = "Could not load audio stream")
             null
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e // cancellation must propagate, not be treated as a failure
         } catch (e: Exception) {
             Timber.e("Failed to get stream URL: ${e.message}")
-            _state.value = _state.value.copy(error = "Failed to load: ${e.message}")
-            null
+            throw e
         }
     }
 
@@ -831,7 +902,7 @@ class DesktopPlayer {
      * all of this applies to both. Files used to start through a path of their own, which skipped
      * the previous song's play event, the crossfade, the EQ, the speed and the audio filters.
      */
-    private fun playMedia(media: String, song: SongInfo) {
+    private fun playMedia(media: Media, song: SongInfo) {
         // Record play event for the previous track before switching
         if (_state.value.currentSong != null) {
             recordPlayEvent()
@@ -844,14 +915,16 @@ class DesktopPlayer {
         lastVlcError = null
         // One recovery per start, so playing a song again gets its own
         recoveredSongId = null
+        playingKeptUrl = media.kept
+        anythingStarted = true
         _state.value = _state.value.copy(error = null)
 
         val options = buildMediaOptions()
         synchronized(vlcLock) {
             if (options.isNotEmpty()) {
-                audioPlayer?.mediaPlayer()?.media()?.play(media, *options.toTypedArray())
+                audioPlayer?.mediaPlayer()?.media()?.play(media.location, *options.toTypedArray())
             } else {
-                audioPlayer?.mediaPlayer()?.media()?.play(media)
+                audioPlayer?.mediaPlayer()?.media()?.play(media.location)
             }
         }
         _state.value = _state.value.copy(
@@ -885,6 +958,7 @@ class DesktopPlayer {
         }
 
         prefetchSimilarSongs()
+        prefetchNextStream()
     }
 
     private fun recentlyPlayedWith(song: SongInfo): List<SongInfo> =
@@ -1133,6 +1207,7 @@ class DesktopPlayer {
         )
         // Auto-save queue on every state change
         saveQueue()
+        prefetchNextStream() // what comes next may have changed
     }
 
     /** The queue as it stood, so a removal or a clear can be undone ([undoQueueChange]). */

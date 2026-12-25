@@ -111,6 +111,7 @@ fun WindowScope.FloatingPlayer(
                 title = song?.title.orEmpty(),
                 artist = song?.artist.orEmpty(),
                 isPlaying = isPlaying,
+                loading = player.loading.collectAsState().value,
                 progress = progress / 1000f,
                 hovered = hovered,
                 accent = discAccent(hues.firstOrNull()),
@@ -198,6 +199,8 @@ internal fun FloatingDisc(
     /** Fixed marquee time for snapshots; null runs the real clock. */
     marqueeAt: Long? = null,
     font: DiscFont = DiscFont.Default,
+    /** The next song's stream is on its way: a ring turns in the play button. */
+    loading: Boolean = false,
     art: @Composable () -> Unit,
 ) {
     // The angle lives in a float state read only inside graphicsLayer, so turning the label
@@ -298,7 +301,7 @@ internal fun FloatingDisc(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SkipButton(onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(22.dp)) }
                 Spacer(Modifier.width(10.dp))
-                PlayButton(onPlayPause, isPlaying, 44.dp)
+                PlayButton(onPlayPause, isPlaying, loading, 44.dp)
                 Spacer(Modifier.width(10.dp))
                 SkipButton(onNext) { Icon(Icons.Default.SkipNext, "Next", Modifier.size(22.dp)) }
             }
@@ -643,7 +646,7 @@ private fun Modifier.glass(hovered: Boolean): Modifier = this
 
 /** Play/pause: a glass button sitting on the turning cover. */
 @Composable
-private fun PlayButton(onClick: () -> Unit, isPlaying: Boolean, size: androidx.compose.ui.unit.Dp) {
+private fun PlayButton(onClick: () -> Unit, isPlaying: Boolean, loading: Boolean, size: androidx.compose.ui.unit.Dp) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
@@ -663,6 +666,7 @@ private fun PlayButton(onClick: () -> Unit, isPlaying: Boolean, size: androidx.c
             tint = Color.White,
             modifier = Modifier.size(size * 0.55f)
         )
+        LoadingRing(loading, size - 4.dp, Color.White)
     }
 }
 

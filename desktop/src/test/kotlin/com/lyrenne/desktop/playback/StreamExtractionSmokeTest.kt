@@ -47,6 +47,29 @@ class StreamExtractionSmokeTest {
         assertTrue(DownloadManager.streamStatus(info!!.baseUrl) in 200..299)
     }
 
+    /** Issue #37: the next song's stream is found while this one plays, and the last one's is kept. */
+    @Test
+    fun nextAndPreviousDoNotWaitForYouTube() = signedOut {
+        val player = DesktopPlayer()
+        try {
+            player.downloadedFileFor = { null }
+            player.autoplayAllowed = { false }
+            val songs = listOf("dQw4w9WgXcQ", "BeyEGebJ1l4", "fJ9rUzIMcZQ").map { SongInfo(it, it, "Artist", null) }
+            suspend fun took(block: suspend () -> Unit): Long {
+                val from = System.nanoTime(); block(); return (System.nanoTime() - from) / 1_000_000
+            }
+            val first = took { assertTrue(player.playQueue(songs)) }
+            kotlinx.coroutines.delay(5_000)
+            val next = took { player.playNext() }
+            val previous = took { player.playPrevious() }
+            println("first start $first ms, next $next ms, previous $previous ms")
+            assertEquals(songs[0].id, player.state.value.currentSong?.id)
+            assertTrue("next took $next ms, previous $previous ms", next < 100 && previous < 100)
+        } finally {
+            player.release()
+        }
+    }
+
     @Test
     fun qualityFollowsTheSettingAndLinuxGetsOpus() {
         assertEquals(AudioQuality.MP4, StreamExtraction.qualityFor(128, linux = false))

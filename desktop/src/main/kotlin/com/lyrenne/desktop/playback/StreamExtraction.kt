@@ -38,6 +38,9 @@ object StreamExtraction {
     /** Tests only: leave this path out, to exercise the old chain on its own. */
     @Volatile internal var enabled = true
 
+    /** Shared by the player and the downloader: what one learns about the account helps the other. */
+    internal val sessions = SessionOrder()
+
     private const val TIMEOUT_MS = 20_000L
     private const val TRIES = 3
 
@@ -107,15 +110,25 @@ object StreamExtraction {
 
     /**
      * A URL that answers for [videoId], or null. Signed in first, then once more signed out, since
-     * YouTube can refuse one session its streams while the same network plays without it.
+     * YouTube can refuse one session its streams while the same network plays without it; the other
+     * way round while [sessions] says so. Runs off the caller's thread: solving the player script is
+     * real work, and a click asks from the UI thread.
      */
     suspend fun find(videoId: String, quality: AudioQuality, skip: Set<String> = emptySet(), signedOutOnly: Boolean = false): Found? {
         if (!enabled) return null
         val account = YouTube.cookie != null && !signedOutOnly
         return try {
-            withTimeout(TIMEOUT_MS) {
-                (if (account) attempt(videoId, quality, skip, signedOut = false) else null)
-                    ?: attempt(videoId, quality, skip, signedOut = true)
+            withContext(Dispatchers.Default) {
+                withTimeout(TIMEOUT_MS) {
+                    val id = YouTube.dataSyncId
+                    when {
+                        !account -> attempt(videoId, quality, skip, signedOut = true)
+                        sessions.signedOutFirst(id) ->
+                            attempt(videoId, quality, skip, signedOut = true) ?: attempt(videoId, quality, skip, signedOut = false)
+                        else -> attempt(videoId, quality, skip, signedOut = false)?.also { sessions.askedAccountFirst(id, videoId, worked = true) }
+                            ?: attempt(videoId, quality, skip, signedOut = true)?.also { sessions.askedAccountFirst(id, videoId, worked = false) }
+                    }
+                }
             }
         } catch (e: TimeoutCancellationException) {
             Timber.i("Stream $videoId: innertubex took too long")

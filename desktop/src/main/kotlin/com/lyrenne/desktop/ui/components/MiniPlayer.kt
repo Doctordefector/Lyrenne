@@ -172,6 +172,7 @@ fun MiniPlayer(
                                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Pause" else "Play"
                             )
+                            LoadingRing(player.loading.collectAsState().value, 36.dp)
                         }
                     }
                     Tip("Next (${com.lyrenne.desktop.ui.ShortcutKeys.label("Right")})") {

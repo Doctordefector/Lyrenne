@@ -150,6 +150,7 @@ fun StageScreen(player: DesktopPlayer, onClose: () -> Unit, modifier: Modifier =
     val windowState = LocalMainWindowState.current
     val song by player.select { it.currentSong }
     val isPlaying by player.select { it.isPlaying }
+    val loading by player.loading.collectAsState()
     val duration by player.select { it.duration }
     val upNext by player.select { s -> s.queue.getOrNull(s.currentIndex + 1) }
     val prefs by PreferencesManager.preferences.collectAsState()
@@ -164,7 +165,7 @@ fun StageScreen(player: DesktopPlayer, onClose: () -> Unit, modifier: Modifier =
     val scope = rememberCoroutineScope()
 
     StageView(
-        song = current, isPlaying = isPlaying, duration = duration, upNext = upNext,
+        song = current, isPlaying = isPlaying, loading = loading, duration = duration, upNext = upNext,
         lines = lines, offsetMs = offsetMs, romanized = romanized, clock = clock,
         windowState = windowState, onClose = onClose,
         actions = StageActions(
@@ -194,6 +195,7 @@ internal fun StageView(
     onClose: () -> Unit,
     actions: StageActions,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colors by rememberStageColors(song?.thumbnailUrl, dark)
@@ -302,7 +304,7 @@ internal fun StageView(
                 if (song != null) {
                     StageTransport(
                         // Without lyrics the page shows up next itself.
-                        actions, clock, duration, isPlaying, upNext.takeIf { lines != null }, colors,
+                        actions, clock, duration, isPlaying, loading, upNext.takeIf { lines != null }, colors,
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().hoverable(controlsHover)
                     )
                 }
@@ -718,6 +720,7 @@ private fun StageTransport(
     clock: StageClock,
     duration: Long,
     isPlaying: Boolean,
+    loading: Boolean,
     upNext: SongInfo?,
     colors: StageColors,
     modifier: Modifier,
@@ -751,7 +754,10 @@ private fun StageTransport(
                         onClick = actions.playPause,
                         modifier = Modifier.size(60.dp),
                         colors = IconButtonDefaults.iconButtonColors(containerColor = colors.text, contentColor = colors.base)
-                    ) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Pause" else "Play", Modifier.size(32.dp)) }
+                    ) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Pause" else "Play", Modifier.size(32.dp))
+                        com.lyrenne.desktop.ui.components.LoadingRing(loading, 54.dp, colors.base)
+                    }
                 }
                 StageIconButton(Icons.Default.SkipNext, "Next (Ctrl+Right)", colors, onClick = actions.next)
             }

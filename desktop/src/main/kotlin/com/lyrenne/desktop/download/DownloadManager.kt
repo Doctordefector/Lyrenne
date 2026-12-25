@@ -123,6 +123,16 @@ object DownloadManager {
         return candidate
     }
 
+    /** The artist in a name [getDownloadPath] made, or null when the file is not named for [title]. */
+    internal fun artistFromFile(file: File, title: String): String? {
+        val name = file.nameWithoutExtension
+        val ending = " - ${sanitizeFilename(title)}"
+        return listOf(name, name.replace(Regex(" \\(\\d+\\)$"), ""))
+            .firstOrNull { it.endsWith(ending) }
+            ?.removeSuffix(ending)?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "Unknown Artist" }
+    }
+
     /** Legacy path lookup by songId: DB localPath first, then the old songId.m4a format. */
     fun getDownloadPathById(songId: String): File? {
         val dbPath: String? = DatabaseHelper.getSongLocalPath(songId)

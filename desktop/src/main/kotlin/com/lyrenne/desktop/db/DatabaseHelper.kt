@@ -7,6 +7,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
+import com.lyrenne.desktop.download.DownloadManager
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDateTime
@@ -510,11 +511,18 @@ object DatabaseHelper {
             ?: "Unknown Artist"
     }
 
-    /** Get all song→artist name mappings at once (for efficient library display) */
+    /**
+     * Get all song→artist name mappings at once (for efficient library display). A download of a song
+     * that was never in the library has no artist rows; its file name still says who it is by.
+     */
     fun getAllSongArtistNames(): Map<String, String> {
-        return queries.getAllSongArtistNames { songId, artistNames ->
+        val known = queries.getAllSongArtistNames { songId, artistNames ->
             songId to artistNames
         }.executeAsList().toMap()
+        val fromFiles = getDownloadedSongsOnce().filter { it.id !in known }.mapNotNull { song ->
+            song.localPath?.let { DownloadManager.artistFromFile(File(it), song.title) }?.let { song.id to it }
+        }
+        return known + fromFiles
     }
 
     // ============ Search ============

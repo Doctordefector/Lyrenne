@@ -418,6 +418,7 @@ class DesktopPlayer {
         audioPlayer?.mediaPlayer()?.events()?.addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
                 applyOutputDevice()
+                settleVolume()
                 _state.value = _state.value.copy(isPlaying = true)
                 startPositionUpdates()
                 onPlayStateChanged(true)
@@ -1253,6 +1254,30 @@ class DesktopPlayer {
     }
 
     /**
+     * PulseAudio and PipeWire open a new stream at their own level, usually 100%, and VLC cannot be told
+     * a volume before there is a stream. So until the first one is open the user's volume is set again,
+     * and what VLC reports is the sound server's, not somebody moving the mixer. Until 2.29 it was taken
+     * for that: the first song after every start on Linux played, and was saved, at full volume.
+     */
+    @Volatile private var volumeSettled = !Platform.isLinux
+    private var settleJob: Job? = null
+
+    private fun settleVolume() {
+        if (volumeSettled || settleJob?.isActive == true) return
+        settleJob = scope.launch {
+            applyUserVolume()
+            delay(1000)
+            applyUserVolume()
+            volumeSettled = true
+        }
+    }
+
+    private fun applyUserVolume() {
+        if (crossfadeFading || fadeJob?.isActive == true) return // the fade ends on the user's volume
+        applyVlcVolume(vlcVolume(PreferencesManager.preferences.value.volume))
+    }
+
+    /**
      * VLC plays through its own session in the Windows mixer and reports when something else moves
      * it: Lyrenne VR's wrist slider, or the mixer itself. Follow it, so the slider shows what you
      * hear instead of snapping the sound back on the next track.
@@ -1262,6 +1287,10 @@ class DesktopPlayer {
      */
     private fun onVlcVolumeReported(reported: Float) {
         if (reported < 0f) return
+        if (!volumeSettled) {
+            scope.launch { applyUserVolume() }
+            return
+        }
         val vlc = (reported * 100).roundToInt()
         // Our own writes echo back, and fades write every step; neither is the user.
         if (abs(vlc - sentVlcVolume) <= 1 || crossfadeFading || fadeJob?.isActive == true) return

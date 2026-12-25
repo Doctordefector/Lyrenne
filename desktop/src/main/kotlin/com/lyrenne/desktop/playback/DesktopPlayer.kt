@@ -77,6 +77,9 @@ internal fun vlcVolume(volume: Float): Int {
     return (v.toDouble().pow(FADER_LOUDNESS / 3) * 100).roundToInt().coerceIn(1, 100)
 }
 
+/** Whether a volume VLC reports is only the one this app last [sent], within rounding. */
+internal fun isVolumeEcho(reported: Int, sent: Int) = abs(reported - sent) <= 1
+
 /**
  * How much of the fader a crossfading track still gets: all of it until the window opens,
  * then straight down to silence at the end of the track. Applied to the VLC number rather
@@ -943,7 +946,8 @@ class DesktopPlayer {
     }
 
     fun pause() {
-        audioPlayer?.mediaPlayer()?.controls()?.pause()
+        // Not controls().pause(): that one is a toggle, and starts a paused song again.
+        audioPlayer?.mediaPlayer()?.controls()?.setPause(true)
     }
 
     /** Dismiss a surfaced playback error (banner auto-hide and close actions). */
@@ -1261,6 +1265,7 @@ class DesktopPlayer {
      */
     @Volatile private var volumeSettled = !Platform.isLinux
     private var settleJob: Job? = null
+    private var reapplyJob: Job? = null
 
     private fun settleVolume() {
         if (volumeSettled || settleJob?.isActive == true) return
@@ -1287,13 +1292,16 @@ class DesktopPlayer {
      */
     private fun onVlcVolumeReported(reported: Float) {
         if (reported < 0f) return
+        val vlc = (reported * 100).roundToInt()
+        // VLC reports our own writes too. Answering those with another write never ends.
+        if (isVolumeEcho(vlc, sentVlcVolume)) return
         if (!volumeSettled) {
-            scope.launch { applyUserVolume() }
+            // The delay keeps a sound server that insists on its own level from being asked nonstop.
+            if (reapplyJob?.isActive != true) reapplyJob = scope.launch { delay(100); applyUserVolume() }
             return
         }
-        val vlc = (reported * 100).roundToInt()
-        // Our own writes echo back, and fades write every step; neither is the user.
-        if (abs(vlc - sentVlcVolume) <= 1 || crossfadeFading || fadeJob?.isActive == true) return
+        // Fades write every step; that is not the user.
+        if (crossfadeFading || fadeJob?.isActive == true) return
         sentVlcVolume = vlc
         val slider = if (vlc <= 0) 0f
             else (vlc / 100.0).coerceIn(0.0, 1.0).pow(3 / FADER_LOUDNESS).toFloat()
@@ -1463,13 +1471,25 @@ class DesktopPlayer {
         applyOutputDevice()
     }
 
+    /** What VLC played to before a device was chosen, to go back to; null while none is chosen. */
+    private var defaultOutputDevice: String? = null
+
     /** Re-asserts the chosen device; VLC can fall back to the default when a new stream opens. */
     private fun applyOutputDevice() {
         val wanted = PreferencesManager.preferences.value.audioOutputDevice
         runCatching {
             val audio = audioPlayer?.mediaPlayer()?.audio() ?: return
-            // "" asks VLC for the default device again, which is how a choice is undone
-            if (audio.outputDevice().orEmpty() != wanted) audio.setOutputDevice(null, wanted)
+            val current = audio.outputDevice().orEmpty()
+            if (wanted.isEmpty()) {
+                // Nothing chosen: leave VLC's default alone. ALSA (all SteamOS's VLC has) takes "" for a
+                // device of that name, cannot open it, and plays nothing from then on.
+                val default = defaultOutputDevice ?: return
+                defaultOutputDevice = null
+                if (current != default) audio.setOutputDevice(null, default)
+            } else if (current != wanted) {
+                if (defaultOutputDevice == null) defaultOutputDevice = current
+                audio.setOutputDevice(null, wanted)
+            }
         }.onFailure { Timber.w("Could not switch audio output: ${it.message}") }
     }
 

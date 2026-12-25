@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Pins the shape of the volume fader.
@@ -24,6 +25,17 @@ class VolumeTaperTest {
     private fun loudnessOf(vlc: Int): Double {
         val amplitude = (vlc / 100.0).pow(3)
         return 2.0.pow(20 * log10(amplitude) / 10.0)
+    }
+
+    /** 2.29.0 answered its own echo with another write, forever, until the first song played on Linux. */
+    @Test
+    fun `what we sent VLC is an echo at every slider position`() {
+        for (i in 0..100) {
+            val sent = vlcVolume(i / 100f)
+            val reported = ((sent / 100f) * 100).roundToInt()
+            assertTrue("slider $i", isVolumeEcho(reported, sent))
+        }
+        assertTrue("the sound server's 100% is not an echo of 60%", !isVolumeEcho(100, vlcVolume(0.6f)))
     }
 
     /** The bug that keeps coming back: the slider reading far louder than it sounds. */

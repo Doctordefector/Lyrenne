@@ -130,7 +130,7 @@
   ]
 }
 </script>
-<link rel="stylesheet" href="../site.css?v=1">
+<link rel="stylesheet" href="../site.css?v=2">
 </head>
 <body>
 <header class="sticky-nav">
@@ -147,7 +147,7 @@
     <img class="mark" src="../images/logo.svg" width="88" height="88" alt="Lyrenne app icon">
     <h1><span>Lyrenne</span><span class="sub">YouTube Music for iPad</span></h1>
     <p class="lede">A YouTube Music player built for the iPad's big screen: browsing on the left, now playing and synced lyrics on the right. Keeps playing in the background and on the lock screen. Free, open source, no ads.</p>
-    <a class="lux-frame" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/latest"><span class="lux-frame-content">Download the .ipa</span></a>
+    <a class="lux-frame" data-repo="Lyrenne-iPad" data-file="\.ipa$" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/download/v0.6.0/Lyrenne-0.6.0.ipa"><span class="lux-frame-content">Download the .ipa</span></a>
     <div class="hero-meta">iPad &middot; Sideloaded &middot; Free Apple ID &middot; GPL-3.0</div>
 </section>
 <section id="what" class="fade-in">
@@ -195,7 +195,7 @@
 <section id="install" class="fade-in">
     <h2>Install</h2>
     <div class="steps">
-        <div class="step fade-in"><span class="step-number">Step 1</span><p><strong>Using SideStore or AltStore?</strong> Add the source <code>https://raw.githubusercontent.com/Doctordefector/Lyrenne-iPad/main/source.json</code> and install Lyrenne from it; updates come through there too. Otherwise, download <code>Lyrenne.ipa</code> from <a href="https://github.com/Doctordefector/Lyrenne-iPad/releases/latest">the latest release</a> and carry on below.</p></div>
+        <div class="step fade-in"><span class="step-number">Step 1</span><p><strong>Using SideStore or AltStore?</strong> Add the source <code>https://raw.githubusercontent.com/Doctordefector/Lyrenne-iPad/main/source.json</code> and install Lyrenne from it; updates come through there too. Otherwise, download <code>Lyrenne.ipa</code> from <a data-repo="Lyrenne-iPad" data-file="\.ipa$" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/download/v0.6.0/Lyrenne-0.6.0.ipa">the latest release</a> and carry on below.</p></div>
         <div class="step fade-in"><span class="step-number">Step 2</span><p>On a Windows PC, install <a href="https://www.apple.com/itunes/">iTunes</a> (the non-Store version) and <a href="https://sideloadly.io">Sideloadly</a>. Plug in the iPad, trust the computer, drag <code>Lyrenne.ipa</code> into Sideloadly, enter a free Apple ID and press Start.</p></div>
         <div class="step fade-in"><span class="step-number">Step 3</span><p>On the iPad, go to Settings, General, VPN &amp; Device Management and trust your Apple ID. On iPadOS 16 or newer, also turn on Settings, Privacy &amp; Security, Developer Mode.</p></div>
     </div>
@@ -228,5 +228,6 @@
 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); } }), { threshold: 0.1 });
 document.querySelectorAll('.fade-in').forEach(el => io.observe(el));
 </script>
+<script src="../downloads.js"></script>
 </body>
 </html>

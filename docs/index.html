@@ -34,8 +34,8 @@
   "applicationSubCategory": "Music Player",
   "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
   "featureList": ["Two-way YouTube Music library sync", "Synced lyrics with word-by-word highlighting", "Global hotkeys and an in-game lyrics overlay", "OBS stream overlay with synced lyrics", "Phone remote in the browser", "Import from MetroList backups", "Offline downloads", "Listening recap (Rewind)"],
-  "downloadUrl": "https://github.com/Doctordefector/Lyrenne/releases/latest",
-  "installUrl": "https://github.com/Doctordefector/Lyrenne/releases/latest",
+  "downloadUrl": "https://doctordefector.github.io/Lyrenne/#download",
+  "installUrl": "https://doctordefector.github.io/Lyrenne/#download",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "isAccessibleForFree": true,
   "screenshot": "https://doctordefector.github.io/Lyrenne/images/screenshot.jpg",
@@ -68,19 +68,19 @@
 }
 </script>
 
-<link rel="stylesheet" href="site.css?v=1">
+<link rel="stylesheet" href="site.css?v=2">
 </head>
 <body>
 
 <header class="sticky-nav">
     <nav>
         <a href="#hero">Home</a>
+        <a href="#download">Download</a>
         <a href="#what">What</a>
         <a href="#gamers">Gamers &amp; streamers</a>
         <a href="#features">Features</a>
-        <a href="#install">Install</a>
+        <a href="#install">Install help</a>
         <a href="#faq">FAQ</a>
-        <a href="#versions">VR, Deck &amp; iPad</a>
         <a href="https://github.com/Doctordefector/Lyrenne">GitHub</a>
     </nav>
 </header>
@@ -91,16 +91,75 @@
     <img class="mark" src="images/logo.svg" width="88" height="88" alt="Lyrenne Music Player app icon">
     <h1><span class="scramble-text">Lyrenne</span><span class="sub">YouTube Music for people who game and stream</span></h1>
     <p class="lede">Lyrics over your game, your music on your stream, and hotkeys that work
-        mid-match. Free and open source for Windows, macOS and Linux. No ads, no telemetry.</p>
-    <a class="lux-frame" href="https://github.com/Doctordefector/Lyrenne/releases/latest">
+        mid-match. Free and open source, for computers, Android, iPad and Steam Deck. No ads, no telemetry.</p>
+    <a class="lux-frame" href="#download">
         <span class="lux-frame-content">Download</span>
     </a>
-    <div class="hero-meta">Windows ZIP &middot; macOS DMG &middot; AppImage &middot; .deb &middot; .rpm &middot; GPL-3.0</div>
+    <div class="hero-meta">Windows &middot; Mac &middot; Linux &middot; Android &middot; iPad &middot; Steam Deck &middot; VR</div>
     <div class="shot-frame hero-clip">
         <video src="images/demo.mp4" poster="images/game-mode.png" width="1280" height="720" autoplay muted loop playsinline controls
                aria-label="Lyrenne's overlay over a driving scene, with lyrics lighting up word by word, a skip to the next song, then full-window karaoke lyrics"></video>
     </div>
     <p class="shot-note">The real overlay and Stage, over an illustrated scene. Demo library: the songs are made up, apart from one.</p>
+</section>
+
+<section id="download">
+    <span id="versions"></span>
+    <h2>Pick your device</h2>
+    <p class="prose dl-intro">Each button downloads the one file you need.</p>
+    <p class="notice dl-iphone" id="no-iphone" hidden>There is no iPhone version yet. On a computer, an iPad or an Android phone, use the buttons below.</p>
+    <div class="cards downloads">
+        <article class="card dl-card mine" data-device="windows" data-name="Windows">
+            <span class="card-context">Computer</span>
+            <h3>Windows</h3>
+            <div class="dl-buttons"><a class="dl" data-file="-portable\.zip$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/Lyrenne-2.29.0-portable.zip">Download</a></div>
+            <p>Unzip it anywhere outside OneDrive, open the folder and run <strong>Lyrenne.exe</strong>. Windows 10 or 11, nothing else to install.</p>
+            <p class="dl-more">Also on <a href="#scoop">Scoop</a>.</p>
+        </article>
+        <article class="card dl-card" data-device="mac" data-name="Mac">
+            <span class="card-context">Computer</span>
+            <h3>Mac</h3>
+            <div class="dl-buttons"><a class="dl" data-file="-macos-arm64\.dmg$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/Lyrenne-2.29.0-macos-arm64.dmg">M1 or newer</a><a class="dl dl-alt" data-file="-macos-x64\.dmg$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/Lyrenne-2.29.0-macos-x64.dmg">Intel</a></div>
+            <p>Open the file and drag Lyrenne into Applications. The first time, macOS asks you to <a href="#mac">allow it once</a>.</p>
+            <p class="dl-more">Not sure? Apple menu, About This Mac: it says "Apple M…" or "Intel".</p>
+        </article>
+        <article class="card dl-card" data-device="linux" data-name="Linux">
+            <span class="card-context">Computer</span>
+            <h3>Linux</h3>
+            <div class="dl-buttons"><a class="dl" data-file="-x86_64\.AppImage$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/Lyrenne-2.29.0-x86_64.AppImage">Download AppImage</a></div>
+            <p>Runs on any distro. Make the file executable, then open it.</p>
+            <p class="dl-more">Or <a class="" data-file="_amd64\.deb$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/lyrenne_2.29.0_amd64.deb">.deb</a> for Ubuntu, Mint and Debian, <a class="" data-file="^lyrenne-[\d.]+-1\.x86_64\.rpm$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/lyrenne-2.29.0-1.x86_64.rpm">.rpm</a> for Fedora.<br>ARM computer: <a class="" data-file="-aarch64\.AppImage$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/Lyrenne-2.29.0-aarch64.AppImage">AppImage</a>, <a class="" data-file="_arm64\.deb$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/lyrenne_2.29.0_arm64.deb">.deb</a>, <a class="" data-file="\.aarch64\.rpm$" href="https://github.com/Doctordefector/Lyrenne/releases/download/v2.29.0/lyrenne-arm64-2.29.0-1.aarch64.rpm">.rpm</a>.</p>
+        </article>
+        <article class="card dl-card" data-device="android" data-name="Android">
+            <span class="card-context">Phone</span>
+            <h3>Android</h3>
+            <div class="dl-buttons"><a class="dl" data-repo="Lyrenne-Android" data-file="\.apk$" href="https://github.com/Doctordefector/Lyrenne-Android/releases/download/v0.8.1/Lyrenne-0.8.1.apk">Download</a></div>
+            <p>Open the file on your phone and allow the install when Android asks. Android 8 or newer.</p>
+            <p class="dl-more"><a href="https://github.com/Doctordefector/Lyrenne-Android#readme">What the Android app does</a></p>
+        </article>
+        <article class="card dl-card" data-device="ipad" data-name="iPad">
+            <span class="card-context">Tablet</span>
+            <h3>iPad</h3>
+            <div class="dl-buttons"><a class="dl" data-repo="Lyrenne-iPad" data-file="\.ipa$" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/download/v0.6.0/Lyrenne-0.6.0.ipa">Download</a><a class="dl dl-alt" href="ipad/#install">How to install</a></div>
+            <p>Not on the App Store, so you put it on the iPad from a PC with a free Apple ID. The guide takes you through it.</p>
+            <p class="dl-more">iPad only for now. There is no iPhone version.</p>
+        </article>
+        <article class="card dl-card" data-device="deck" data-name="Steam Deck">
+            <span class="card-context">Handheld</span>
+            <h3>Steam Deck</h3>
+            <div class="dl-buttons"><button class="dl" type="button" data-copy="https://github.com/Doctordefector/Lyrenne-Decky/releases/latest/download/Lyrenne.zip">Copy plugin link</button><a class="dl dl-alt" href="steam-deck/#install">How to install</a></div>
+            <p>Plays in Game Mode, inside the Quick Access Menu. In Decky, turn on Developer mode and paste the link into <strong>Install plugin from URL</strong>.</p>
+            <p class="dl-more">The link: <a href="https://github.com/Doctordefector/Lyrenne-Decky/releases/latest/download/Lyrenne.zip">Lyrenne.zip</a></p>
+        </article>
+        <article class="card dl-card" data-device="vr" data-name="PC VR">
+            <span class="card-context">Headset</span>
+            <h3>PC VR</h3>
+            <div class="dl-buttons"><a class="dl" data-repo="Lyrenne-VR" data-file="^LyrenneVR-Setup.*\.exe$" href="https://github.com/Doctordefector/Lyrenne-VR/releases/download/v1.1.0/LyrenneVR-Setup-1.1.0.exe">Download</a></div>
+            <p>Your music on your wrist in SteamVR and Virtual Desktop games. Install Lyrenne for Windows too, then run this.</p>
+            <p class="dl-more"><a href="vr/">What the VR version does</a></p>
+        </article>
+    </div>
+    <p class="prose dl-all">Version <span data-version="Lyrenne">2.29.0</span> for computers. Every file, with older versions, is on <a href="https://github.com/Doctordefector/Lyrenne/releases">GitHub</a>.</p>
 </section>
 
 <section id="what" class="fade-in">
@@ -220,70 +279,34 @@
 </section>
 
 <section id="install" class="fade-in">
-    <h2>Install</h2>
-    <div class="steps">
-        <div class="step fade-in">
-            <span class="step-number">01</span>
-            <p>Download <code>Lyrenne-X.Y.Z-portable.zip</code> from
-                <a href="https://github.com/Doctordefector/Lyrenne/releases/latest">the latest release</a>.</p>
-        </div>
-        <div class="step fade-in">
-            <span class="step-number">02</span>
-            <p>Extract it anywhere. <code>C:\Lyrenne</code> works.</p>
-        </div>
-        <div class="step fade-in">
-            <span class="step-number">03</span>
-            <p>Run <code>Lyrenne.exe</code> and sign in with your browser. VLC, ffmpeg and the
-                Java runtime are already inside the archive, so there is nothing else to install.</p>
-        </div>
+    <h2>Install Help</h2>
+    <div class="faq">
+        <details open><summary>Windows: the first start</summary>
+            <p>Right-click the downloaded file, choose <strong>Extract All</strong>, and pick a folder such as
+               <code>C:\Lyrenne</code>. Run <code>Lyrenne.exe</code> from it and sign in with your browser. When the
+               browser asks about cookies, choose <strong>Accept all</strong>: that is how Lyrenne signs in.</p>
+            <p><strong>Keep it out of OneDrive, Dropbox and a synced Desktop.</strong> Lyrenne keeps its library, your
+               login and your downloads in its own folder, and a program that syncs those files while they are in
+               use can lock or damage them.</p></details>
+        <details id="mac"><summary>Mac: "Lyrenne can't be opened"</summary>
+            <p>The app is not registered with Apple, so macOS stops it the first time. Open
+               <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll down and click
+               <strong>Open Anyway</strong>. You only do this once.</p></details>
+        <details><summary>Linux: which file, and how to run it</summary>
+            <p>The AppImage works everywhere and brings its own VLC. The .deb and .rpm add a menu entry, get VLC from
+               your distro, and update with one click from Settings.</p>
+            <pre class="cmd"><code>chmod +x Lyrenne-*.AppImage &amp;&amp; ./Lyrenne-*.AppImage
+sudo apt install ./lyrenne_*_amd64.deb
+sudo dnf install ./lyrenne-*.x86_64.rpm</code></pre></details>
+        <details id="scoop"><summary>Windows: with Scoop</summary>
+            <pre class="cmd"><code>scoop bucket add lyrenne https://github.com/Doctordefector/scoop-lyrenne
+scoop install lyrenne</code></pre></details>
+        <details><summary>How do updates work?</summary>
+            <p>Lyrenne tells you when there is a new version and installs it from Settings. The AppImage, Scoop and
+               sideloaded iPad copies are updated the way you installed them.</p></details>
     </div>
-    <p class="prose" style="margin-top:2.5rem">Prefer a package manager on Windows? Scoop works:</p>
-    <pre class="cmd"><code>scoop bucket add lyrenne https://github.com/Doctordefector/scoop-lyrenne
-scoop install lyrenne</code></pre>
-    <div class="notice fade-in">
-        <span class="notice-label">Do not install into OneDrive</span>
-        Lyrenne keeps its database, your login and your downloads next to the exe by design. A
-        sync client that reopens those files mid-write will lock or corrupt them, which is the
-        most common cause of the app failing to start. Keep it out of OneDrive, Dropbox and a
-        synced Desktop folder.
-    </div>
-    <p class="prose" style="margin-top:2.5rem"><strong>On Linux</strong>, take the
-        <code>.deb</code> (Debian, Ubuntu and their derivatives) or the <code>.rpm</code> (Fedora)
-        from <a href="https://github.com/Doctordefector/Lyrenne/releases/latest">the latest release</a>.
-        It pulls VLC in from your distro, and later updates are one click from Settings.</p>
-    <pre class="cmd"><code>sudo apt install ./lyrenne_*_amd64.deb
-sudo dnf install ./lyrenne-*.x86_64.rpm</code></pre>
-    <p class="prose" style="margin-top:1.5rem">Any other distro: the <code>.AppImage</code> brings its
-        own VLC, so you make it executable and run it. ARM builds of all three are in every release.</p>
-    <p class="prose" style="margin-top:2.5rem"><strong>On macOS</strong>, take the DMG for Apple Silicon
-        (<code>macos-arm64</code>) or Intel (<code>macos-x64</code>) and drag Lyrenne into Applications.
-        VLC is included. The first time, open <strong>System Settings &gt; Privacy &amp; Security</strong>
-        and click <strong>Open Anyway</strong>, since the app is not notarized by Apple.</p>
 </section>
 
-<section id="versions" class="fade-in">
-    <h2>VR, Steam Deck &amp; iPad</h2>
-    <div class="cards">
-        <a class="card fade-in" href="vr/">
-            <span class="card-context">PC VR</span>
-            <h3>Lyrenne VR</h3>
-            <p>Your music on your wrist in any PC VR game. Glance to see the song and synced lyrics, point to play, skip or turn it down, without taking the headset off.</p>
-            <span class="card-tag">SteamVR / Virtual Desktop</span>
-        </a>
-        <a class="card fade-in" href="steam-deck/">
-            <span class="card-context">Steam Deck</span>
-            <h3>Lyrenne for Decky</h3>
-            <p>YouTube Music in Game Mode. Play your library from the Quick Access Menu while you game, with synced lyrics and its own music volume.</p>
-            <span class="card-tag">Decky Loader plugin</span>
-        </a>
-        <a class="card fade-in" href="ipad/">
-            <span class="card-context">iPad</span>
-            <h3>Lyrenne for iPad</h3>
-            <p>A YouTube Music player for the iPad's big screen, with synced lyrics, downloads and background play. Sideloaded with a free Apple ID.</p>
-            <span class="card-tag">iPadOS / Sideloadly</span>
-        </a>
-    </div>
-</section>
 <section id="faq" class="fade-in">
     <h2>Questions</h2>
     <div class="faq">
@@ -333,6 +356,7 @@ sudo dnf install ./lyrenne-*.x86_64.rpm</code></pre>
     </div>
 </footer>
 
+<script src="downloads.js"></script>
 <script>
 // Text scramble on the hero heading, same effect as the rest of the site.
 class TextScramble {

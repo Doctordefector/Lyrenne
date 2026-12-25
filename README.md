@@ -8,7 +8,7 @@
 **Lyrics over your game. Your music on your stream. Hotkeys that work mid-match.**
 A free, open source YouTube Music player for Windows, macOS and Linux, with no ads and no telemetry.
 
-[![Download](https://img.shields.io/github/v/release/Doctordefector/Lyrenne?style=for-the-badge&label=download&labelColor=0a0a0a&color=A37C43)](https://github.com/Doctordefector/Lyrenne/releases/latest)
+[![Download](https://img.shields.io/github/v/release/Doctordefector/Lyrenne?style=for-the-badge&label=download&labelColor=0a0a0a&color=A37C43)](https://doctordefector.github.io/Lyrenne/#download)
 [![Discussions](https://img.shields.io/badge/ask-discussions-A37C43?style=for-the-badge&labelColor=0a0a0a)](https://github.com/Doctordefector/Lyrenne/discussions)
 [![License](https://img.shields.io/badge/license-GPL--3.0-777777?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
 
@@ -17,7 +17,7 @@ A free, open source YouTube Music player for Windows, macOS and Linux, with no a
 
 <sub>The real Lyrenne overlay and Stage, over an illustrated scene rather than a real game.</sub>
 
-[**Download**](https://github.com/Doctordefector/Lyrenne/releases/latest) ·
+[**Download**](https://doctordefector.github.io/Lyrenne/#download) ·
 [Website](https://doctordefector.github.io/Lyrenne/) ·
 [Install](#install) · [Features](#features) · [VR, Steam Deck, iPad](#other-versions) · [Coming from MetroList?](#coming-from-metrolist) · [Troubleshooting](#troubleshooting)
 

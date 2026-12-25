@@ -86,7 +86,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Hide explicit content filter (search, home, explore, browse)
 - Quick picks home section (radio seeded from last listen event, setting; hidden when YouTube's feed has its own)
 - Randomize home sections (setting)
-- Lyrics: 5-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript). KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
+- Lyrics: 4-provider chain (BetterLyrics → LrcLib → KuGou → YouTube, timed when YouTube has them so). YouTube transcripts were a fifth until 2.29: YouTube answers 400 to them. KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
 - Lyrics customization (text size 12-32pt, alignment left/center/right, click-to-seek toggle)
 - Lyrics timing per song, editing or writing lyrics by hand (LRC or plain, or a loaded .lrc), and romanization under lines in other scripts. See Lyrics: timing, editing, romanization
 - Recognition history (RecognitionHistory table, list on Ready state, play from history)
@@ -244,12 +244,15 @@ One stage at a time, each with the old code still behind it until it has shipped
    - **Only innertubex's requests are used, not its page models.** Those leave out what the screens need:
      whether a playlist is the listener's own, a playlist's entry ids for removal, voting playlists' signed-out
      paging, library state. So `YouTube.kt` and `pages/` still read the answers, and are ours to maintain now.
-   - Search, suggestions, queue and transcript never carry the account; `next`, the account menu and anything
+   - Search, suggestions, queue and lyrics never carry the account; `next`, the account menu and anything
      with `setLogin` do. `YouTubeReadsTest` pins which is which.
    - **innertubex cancels a signed-in request when its session changes** (refreshed cookies, another account)
      and throws CancellationException though nobody cancelled the caller. Reads and stream lookups ask again as
      the new session; an edit is reported as failed, since it may have arrived. Always check the caller's own
      job (`ensureActive`) before treating that exception as the end.
+   - **Artist credits** (`splitArtistsByConjunction`, `PageHelper.metadataRuns`): a linked name is never split, text
+     with a space on both sides is a separator in any language, and a row's columns stay apart. `ArtistCreditTest`
+     holds real rows. The library's old wrong credits are repaired at startup and by a full sync.
    - A play's tracking URL is left out of the player answer unless it is asked for with the player script's
      timestamp (`StreamExtraction.signatureTimestamp`).
    - `YouTubeReadsLiveCheck -PliveAccount` lists what every read returns, signed in and out, into
@@ -2018,7 +2021,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

@@ -3,9 +3,10 @@ package com.metrolist.innertube
 import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.InnerTubeLogLevel
 import com.metrolist.innertubex.InnerTubeLogger
-import com.metrolist.innertubex.models.YouTubeClient.Companion.WEB
 import com.metrolist.innertubex.models.YouTubeClient.Companion.WEB_REMIX
 import com.metrolist.innertubex.models.YouTubeLocale
+import com.metrolist.innertubex.pages.SyncedLyrics
+import com.metrolist.innertubex.pages.syncedLyrics
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -23,6 +24,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.net.Proxy
+import java.util.Locale
 import com.metrolist.innertubex.InnerTube as InnerTubeX
 
 /** Who is asking, and over which network. */
@@ -123,7 +125,8 @@ class YouTubeReads(
 
     suspend fun queue(videoIds: List<String>?, playlistId: String?): String = read(login = false) { it.getQueue(WEB_REMIX, videoIds, playlistId) }
 
-    suspend fun transcript(videoId: String): String = read(login = false) { it.getTranscript(WEB, videoId) }
+    /** Only YouTube's iOS app is given timed lyrics, so this one asks as that. Null when there are only plain ones. */
+    suspend fun timedLyrics(browseId: String): SyncedLyrics? = tubes(session()).guest.syncedLyrics(browseId)
 
     suspend fun accountMenu(): String = read(login = true) { it.accountMenu(WEB_REMIX) }
 
@@ -182,6 +185,12 @@ class YouTubeReads(
         val json = Json {
             ignoreUnknownKeys = true
             explicitNulls = false
+        }
+
+        /** An instrumental stretch ("\u266A") becomes an empty line, as LRC writes one. */
+        fun lrc(lyrics: SyncedLyrics): String = lyrics.lines.joinToString("\n") { line ->
+            val t = line.startMillis
+            "[%02d:%02d.%02d]".format(Locale.ROOT, t / 60_000, t / 1000 % 60, t % 1000 / 10) + line.text.trim().takeUnless { it == "\u266A" }.orEmpty()
         }
     }
 }

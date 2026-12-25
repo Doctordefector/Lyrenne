@@ -73,12 +73,11 @@ object LyricsManager {
 
             val effectiveDuration = if (durationSec <= 0) -1 else durationSec
 
-            // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube Lyrics → YouTube Transcript
+            // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube
             val result = tryBetterLyrics(title, artist, effectiveDuration, album).unlessNotice()
                 ?: tryLrcLib(title, artist, effectiveDuration, album).unlessNotice()
                 ?: tryKuGou(title, artist, effectiveDuration, album).unlessNotice()
                 ?: tryYouTubeLyrics(songId).unlessNotice()
-                ?: tryYouTubeTranscript(songId).unlessNotice()
 
             // A lookup cancelled by a track change must not write over the next one's state.
             ensureActive()
@@ -261,32 +260,20 @@ object LyricsManager {
         }
     }
 
-    /** YouTube Music lyrics — plain text from YouTube's own lyrics endpoint */
+    /** YouTube Music's own lyrics, timed when it has them so and plain otherwise */
     private suspend fun tryYouTubeLyrics(songId: String): Pair<String, String>? {
         return try {
             val nextResult = YouTube.next(WatchEndpoint(videoId = songId)).getOrNull()
             val endpoint = nextResult?.lyricsEndpoint ?: return null
-            val lyrics = YouTube.lyrics(endpoint).getOrNull()
+            val timed = YouTube.timedLyrics(endpoint).onFailure { Timber.d("YouTube timed lyrics failed: ${it.message}") }.getOrNull()
+            ensureStillWanted()
+            val lyrics = timed?.takeIf { it.isNotBlank() } ?: YouTube.lyrics(endpoint).getOrNull()
             ensureStillWanted()
             if (!lyrics.isNullOrBlank()) lyrics to "YouTube" else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Timber.d("YouTube lyrics failed: ${e.message}")
-            null
-        }
-    }
-
-    /** YouTube transcript — synced captions/subtitles as LRC fallback */
-    private suspend fun tryYouTubeTranscript(songId: String): Pair<String, String>? {
-        return try {
-            val transcript = YouTube.transcript(songId).getOrNull()
-            ensureStillWanted()
-            if (!transcript.isNullOrBlank()) transcript to "YouTube Transcript" else null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.d("YouTube transcript failed: ${e.message}")
             null
         }
     }

@@ -28,7 +28,6 @@ import com.metrolist.innertube.models.response.BrowseResponse
 import com.metrolist.innertube.models.response.EditPlaylistResponse
 import com.metrolist.innertube.models.response.GetQueueResponse
 import com.metrolist.innertube.models.response.GetSearchSuggestionsResponse
-import com.metrolist.innertube.models.response.GetTranscriptResponse
 import com.metrolist.innertube.models.response.ImageUploadResponse
 import com.metrolist.innertube.models.response.NextResponse
 import com.metrolist.innertube.models.response.PlayerResponse
@@ -2083,31 +2082,9 @@ object YouTube {
                 }
         }
 
-    suspend fun transcript(videoId: String): Result<String> =
-        runCatching {
-            val response = reads.transcript(videoId).answerAs<GetTranscriptResponse>()
-            response.actions
-                ?.firstOrNull()
-                ?.updateEngagementPanelAction
-                ?.content
-                ?.transcriptRenderer
-                ?.body
-                ?.transcriptBodyRenderer
-                ?.cueGroups
-                ?.joinToString(
-                    separator = "\n",
-                ) { group ->
-                    val time =
-                        group.transcriptCueGroupRenderer.cues[0]
-                            .transcriptCueRenderer.startOffsetMs
-                    val text =
-                        group.transcriptCueGroupRenderer.cues[0]
-                            .transcriptCueRenderer.cue.simpleText
-                            .trim('♪')
-                            .trim(' ')
-                    "[%02d:%02d.%03d]$text".format(time / 60000, (time / 1000) % 60, time % 1000)
-                }!!
-        }
+    /** The same lyrics timed line by line, as LRC, or null when YouTube only has them plain. */
+    suspend fun timedLyrics(endpoint: BrowseEndpoint): Result<String?> =
+        runCatching { reads.timedLyrics(endpoint.browseId)?.let(YouTubeReads::lrc) }
 
     /** A new visitor ID, asked for without the account. */
     suspend fun visitorData(): Result<String> = runCatching { reads.newVisitorData() }

@@ -150,9 +150,7 @@ object SearchSuggestionPage {
                 )
             }
             renderer.isSong -> {
-                val metadataRuns = renderer.flexColumns
-                    .drop(1)
-                    .flatMap { it.musicResponsiveListItemFlexColumnRenderer.text?.runs.orEmpty() }
+                val metadataRuns = PageHelper.metadataRuns(renderer.flexColumns)
                 val artists = PageHelper.extractArtists(metadataRuns)
                 SongItem(
                     id = renderer.videoId ?: return null,

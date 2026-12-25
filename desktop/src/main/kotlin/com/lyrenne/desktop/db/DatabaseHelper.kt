@@ -40,6 +40,10 @@ object DatabaseHelper {
         }
 
         database = LyrenneDatabase(driver)
+        if (!fresh) queries.transaction {
+            queries.removeSeparatorCredits()
+            queries.removeSeparatorArtists()
+        }
     }
 
     private fun migrateIfNeeded(driver: JdbcSqliteDriver) {
@@ -388,6 +392,7 @@ object DatabaseHelper {
     /** A song's artist credit: creates the row if missing, never touches an existing one. */
     fun insertArtistIfMissing(id: String, name: String) {
         queries.insertArtistIfMissing(id, name, LocalDateTime.now().toString())
+        queries.restoreCutArtistName(name = name, id = id)
     }
 
     fun updateArtistBookmarked(id: String, bookmarked: Boolean) {

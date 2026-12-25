@@ -62,7 +62,7 @@ class YouTubeReadsLiveCheck {
         radio?.continuation?.let { c -> read("$who radio more", call = { YouTube.next(radio.endpoint, c) }) { "songs=${it.items.size > 5}" } }
         radio?.lyricsEndpoint?.let { l -> read("$who lyrics", call = { YouTube.lyrics(l) }) { "chars=${it?.length}" } }
         read("$who queue", call = { YouTube.queue(listOf("dQw4w9WgXcQ", "fJ9rUzIMcZQ")) }) { it.ids() }
-        read("$who transcript", optional = true, call = { YouTube.transcript("dQw4w9WgXcQ") }) { "lines=${it.lines().size}" }
+        radio?.lyricsEndpoint?.let { l -> read("$who timed lyrics", call = { YouTube.timedLyrics(l) }) { "lines=${it?.lines()?.size} ${it?.lines()?.take(3)}" } }
         val home = read("$who home", call = { YouTube.home() }) { "sections=${it.sections.size} chips=${it.chips?.size} more=${it.continuation != null} items=${it.sections.sumOf { s -> s.items.size } > 20}" }
         home?.continuation?.let { c -> read("$who home more", call = { YouTube.home(c) }) { "sections=${it.sections.isNotEmpty()}" } }
         read("$who explore", call = { YouTube.explore() }) { "albums=${it.newReleaseAlbums.size} moods=${it.moodAndGenres.size}" }

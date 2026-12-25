@@ -406,6 +406,8 @@ object LibrarySync {
         // downloaded before it was liked, or re-liked after an unlike, never showed as liked.
         DatabaseHelper.markSongLiked(song.id, likedDate)
 
+        // The credit is YouTube's: replaced, or names it was once read wrongly as stay beside it.
+        if (song.artists.isNotEmpty()) DatabaseHelper.deleteSongArtistMaps(song.id)
         song.artists.forEachIndexed { index, artist ->
             val artistId = artist.id ?: "unknown_${artist.name.hashCode()}"
             DatabaseHelper.insertArtistIfMissing(id = artistId, name = artist.name)

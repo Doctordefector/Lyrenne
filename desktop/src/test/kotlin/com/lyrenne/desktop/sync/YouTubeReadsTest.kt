@@ -1,9 +1,12 @@
 package com.lyrenne.desktop.sync
 
+import com.lyrenne.desktop.lyrics.LyricsCandidate
 import com.metrolist.innertube.YouTubeReads
 import com.metrolist.innertube.YouTubeSession
 import com.metrolist.innertube.models.response.GetSearchSuggestionsResponse
 import com.metrolist.innertubex.InnerTubeHttpException
+import com.metrolist.innertubex.pages.LyricLine
+import com.metrolist.innertubex.pages.SyncedLyrics
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -53,8 +56,8 @@ class YouTubeReadsTest {
 
     @Test fun `only what needs the account carries it`() = runBlocking {
         val r = reads()
-        r.search("private thoughts"); r.suggestions("priv"); r.queue(listOf("a"), null); r.transcript("a"); r.browse("FEmusic_home")
-        assertEquals(5, sent.count { it.asGuest() })
+        r.search("private thoughts"); r.suggestions("priv"); r.queue(listOf("a"), null); r.browse("FEmusic_home")
+        assertEquals(4, sent.count { it.asGuest() })
         sent.clear()
         r.browse("FEmusic_history", setLogin = true); r.next("a", null, null, null, null, null); r.accountMenu()
         assertEquals(3, sent.count { it.asAccount() })
@@ -123,6 +126,13 @@ class YouTubeReadsTest {
         withTimeout(5_000) { job.cancelAndJoin() }
         assertFalse(ended)
         assertEquals(1, sent.size)
+    }
+
+    @Test fun `timed lyrics become LRC our parser reads`() {
+        val lrc = YouTubeReads.lrc(SyncedLyrics(listOf(LyricLine("♪", 0, 900), LyricLine("First line", 61_230, 64_000))))
+        assertEquals("[00:00.00]\n[01:01.23]First line", lrc)
+        val lines = LyricsCandidate("YouTube", lrc).lines!!
+        assertEquals(61_230L, lines.first { it.text == "First line" }.timeMs)
     }
 
     @Test fun `suggestions are read in both layouts YouTube sends`() {

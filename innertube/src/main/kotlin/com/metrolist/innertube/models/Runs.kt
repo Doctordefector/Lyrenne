@@ -28,6 +28,15 @@ fun List<Run>.splitBySeparator(): List<List<Run>> {
     return res
 }
 
+/**
+ * Text YouTube puts between two names: ", ", " & ", or the "and" of whatever language it answers in.
+ * That word cannot be listed, but it always comes with a space on both sides, which a name never does.
+ */
+private fun Run.isBetweenNames(): Boolean =
+    navigationEndpoint == null &&
+        (text.trim() in setOf("", ",", "&", "•", "、", "，") || (text.first().isWhitespace() && text.last().isWhitespace()))
+
+/** The names in a credit line. A linked name is one artist, whatever is in it: "Earth, Wind & Fire". */
 fun List<Run>.splitArtistsByConjunction(): List<Run> {
     val result = mutableListOf<Run>()
     val words = ArtistConjunctions.conjunctions
@@ -38,18 +47,18 @@ fun List<Run>.splitArtistsByConjunction(): List<Run> {
     )
     forEach { run ->
         val text = run.text
-        if (text.contains(conjunctionPattern)) {
+        if (run.navigationEndpoint != null) {
+            result.add(run)
+        } else if (run.isBetweenNames()) {
+            return@forEach
+        } else if (text.contains(conjunctionPattern)) {
             val parts = text.split(conjunctionPattern)
-            parts.forEachIndexed { index, part ->
+            parts.forEach { part ->
                 if (part.isNotBlank()) {
-                    result.add(Run(part.trim(), if (index == 0) run.navigationEndpoint else null))
+                    result.add(Run(part.trim(), null))
                 }
             }
-        } else if (text.trim().equals("&", ignoreCase = true) ||
-                text.trim().equals("•") ||
-                words.any { text.trim().equals(it, ignoreCase = true) }
-        ) {
-        } else {
+        } else if (words.none { text.trim().equals(it, ignoreCase = true) }) {
             result.add(run)
         }
     }

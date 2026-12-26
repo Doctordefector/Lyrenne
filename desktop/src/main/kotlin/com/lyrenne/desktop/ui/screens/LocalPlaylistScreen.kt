@@ -50,7 +50,8 @@ import kotlinx.coroutines.withContext
 fun LocalPlaylistScreen(
     playlistId: String,
     player: DesktopPlayer,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onReplaced: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val playlist by remember(playlistId) { DatabaseHelper.getPlaylistById(playlistId) }.collectAsState(initial = null)
@@ -99,20 +100,12 @@ fun LocalPlaylistScreen(
         )
     }
 
+    val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
+
     if (showDeleteDialog) {
-        ConfirmDialog(
-            title = "Delete playlist?",
-            text = "\"${playlist?.name}\" is deleted here and on YouTube. The songs stay in your library.",
-            confirmLabel = "Delete",
-            onConfirm = {
-                scope.launch(Dispatchers.IO) {
-                    DatabaseHelper.deletePlaylist(playlistId)
-                    YouTubeWrites.deletePlaylist(playlistId)
-                }
-                onBack()
-            },
-            onDismiss = { showDeleteDialog = false }
-        )
+        playlist?.let {
+            com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { showDeleteDialog = false })
+        }
     }
 
     val listState = rememberLazyListState()
@@ -129,17 +122,22 @@ fun LocalPlaylistScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(onBack, name, collapsed, onPlay = if (songs.isNotEmpty()) playAll else null)
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
+        com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
-                    thumbnail = playlist?.thumbnailUrl ?: ordered.firstOrNull()?.thumbnailUrl,
+                    thumbnail = com.lyrenne.desktop.sync.PlaylistCovers.art(playlist?.thumbnailUrl) ?: ordered.firstOrNull()?.thumbnailUrl,
                     kind = "Playlist",
                     title = name,
                     meta = "${songs.size} songs",
                     onPlay = playAll,
                     onShuffle = { scope.launch { player.playQueue(ordered.shuffled()) } },
                     onDownload = { DownloadManager.queueDownloads(ordered, subfolder = playlist?.name) },
-                    below = { CarExportStatus() },
+                    downloadIds = ordered.map { it.id },
+                    below = {
+                        CarExportStatus()
+                        com.lyrenne.desktop.ui.components.PlaylistCoverStatus(playlistId)
+                        if (!YouTubeWrites.isRemote(playlistId)) PutOnYouTubeCard(playlistId, songs.size, onReplaced)
+                    },
                     more = { close ->
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },
@@ -160,6 +158,7 @@ fun LocalPlaylistScreen(
                             leadingIcon = { Icon(Icons.Default.Edit, null) },
                             onClick = { close(); renameText = playlist?.name ?: ""; showRenameDialog = true }
                         )
+                        playlist?.let { com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(it, coverEditor, close) }
                         DropdownMenuItem(
                             text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
@@ -291,7 +290,7 @@ fun AutoPlaylistScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(onBack, type.title, collapsed, onPlay = if (songInfos.isNotEmpty()) playAll else null)
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
+        com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
                     thumbnail = songInfos.firstOrNull()?.thumbnailUrl,
@@ -303,6 +302,7 @@ fun AutoPlaylistScreen(
                     onDownload = if (type == AutoPlaylistType.DOWNLOADED) null else {
                         { DownloadManager.queueDownloads(songInfos, subfolder = type.title) }
                     },
+                    downloadIds = songInfos.map { it.id },
                     more = { close ->
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },
@@ -418,4 +418,53 @@ private fun Song.toPlaylistSongInfo(artistNamesMap: Map<String, String>): SongIn
         duration = duration.toInt(),
         thumbnailUrl = thumbnailUrl
     )
+}
+
+
+/**
+ * Shown on a playlist that lives only in Lyrenne (made signed out, imported without the YouTube
+ * box, or made while YouTube refused): one button puts it on the account, songs in order.
+ */
+@Composable
+private fun PutOnYouTubeCard(playlistId: String, songCount: Int, onReplaced: (String) -> Unit) {
+    val signedIn by com.lyrenne.desktop.auth.AuthManager.authState.collectAsState()
+    // The push runs in YouTubeWrites, so leaving this page does not stop it, and coming back shows it.
+    val pushes by YouTubeWrites.pushes.collectAsState()
+    val state = pushes[playlistId]
+    LaunchedEffect(state?.result) { state?.result?.let { onReplaced(it.remoteId) } }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Only in Lyrenne", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        state?.running == true -> "Adding to YouTube: ${state.done} of ${state.total}. You can leave this page"
+                        state?.error != null -> state.error
+                        !signedIn.isLoggedIn -> "Sign in to put it on your YouTube account"
+                        else -> "It is not on your YouTube account, so your other devices do not see it"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (state?.running == true) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { if (state.total == 0) 1f else state.done / state.total.toFloat() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            com.lyrenne.desktop.ui.components.LyButton(
+                enabled = signedIn.isLoggedIn && state?.running != true,
+                onClick = { YouTubeWrites.startPush(playlistId, songCount) }
+            ) { Text("Put on YouTube") }
+        }
+    }
 }

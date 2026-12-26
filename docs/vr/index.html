@@ -65,7 +65,7 @@
   ]
 }
 </script>
-<link rel="stylesheet" href="../site.css?v=1">
+<link rel="stylesheet" href="../site.css?v=2">
 </head>
 <body>
 <header class="sticky-nav">
@@ -82,7 +82,7 @@
     <img class="mark" src="../images/logo.svg" width="88" height="88" alt="Lyrenne app icon">
     <h1><span>Lyrenne</span><span class="sub">VR: music on your wrist</span></h1>
     <p class="lede">Look at your wrist in any PC VR game and the player appears: the song, the cover, the line of the lyrics being sung. Point and pull the trigger to play, skip, seek or turn it down. Free, open source, no ads.</p>
-    <a class="lux-frame" href="https://github.com/Doctordefector/Lyrenne-VR/releases/latest"><span class="lux-frame-content">Download Lyrenne VR</span></a>
+    <a class="lux-frame" data-repo="Lyrenne-VR" data-file="^LyrenneVR-Setup.*\.exe$" href="https://github.com/Doctordefector/Lyrenne-VR/releases/download/v1.1.0/LyrenneVR-Setup-1.1.0.exe"><span class="lux-frame-content">Download Lyrenne VR</span></a>
     <div class="hero-meta">Windows 10 / 11 &middot; SteamVR &amp; Virtual Desktop &middot; 58 MB &middot; GPL-3.0</div>
 </section>
 <section id="what" class="fade-in">
@@ -129,7 +129,7 @@
     <h2>Install</h2>
     <div class="steps">
         <div class="step fade-in"><span class="step-number">Step 1</span><p>Get <a href="../">Lyrenne</a> playing on your PC.</p></div>
-        <div class="step fade-in"><span class="step-number">Step 2</span><p>Download <code>LyrenneVR-Setup-x.y.z.exe</code> from <a href="https://github.com/Doctordefector/Lyrenne-VR/releases/latest">the latest release</a> and run it. It asks for admin once, to register the OpenXR layer, and starts the tray app.</p></div>
+        <div class="step fade-in"><span class="step-number">Step 2</span><p>Download <code>LyrenneVR-Setup-x.y.z.exe</code> from <a data-repo="Lyrenne-VR" data-file="^LyrenneVR-Setup.*\.exe$" href="https://github.com/Doctordefector/Lyrenne-VR/releases/download/v1.1.0/LyrenneVR-Setup-1.1.0.exe">the latest release</a> and run it. It asks for admin once, to register the OpenXR layer, and starts the tray app.</p></div>
         <div class="step fade-in"><span class="step-number">Step 3</span><p>Start any VR game and look at your left wrist. Which wrist, lyrics, vibration and the player's size and position are in the tray icon's menu.</p></div>
     </div>
     <div class="notice"><span class="notice-label">Good to know</span>Needs Windows 10 or 11 and a 64-bit game. Uninstall from Settings &gt; Apps; your settings stay in <code>%LOCALAPPDATA%\LyrenneVR</code>.</div>
@@ -159,5 +159,6 @@
 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); } }), { threshold: 0.1 });
 document.querySelectorAll('.fade-in').forEach(el => io.observe(el));
 </script>
+<script src="../downloads.js"></script>
 </body>
 </html>

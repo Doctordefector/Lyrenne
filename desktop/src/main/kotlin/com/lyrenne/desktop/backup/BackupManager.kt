@@ -3,6 +3,7 @@ package com.lyrenne.desktop.backup
 import com.lyrenne.desktop.AppPaths
 import com.lyrenne.desktop.auth.AuthManager
 import com.lyrenne.desktop.db.DatabaseHelper
+import com.lyrenne.desktop.sync.PlaylistCovers
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
@@ -27,6 +28,7 @@ object BackupManager {
     )
 
     private const val ACCOUNTS_FOLDER = "accounts"
+    private const val COVERS_FOLDER = "playlist-covers"
 
     /** A saved account's file name: the 16 hex character id AuthManager derives. */
     private val ACCOUNT_FILE = Regex("""^[0-9a-f]{16}\.json$""")
@@ -66,6 +68,13 @@ object BackupManager {
                 zip.closeEntry()
                 count++
             }
+            // Covers of Lyrenne-only playlists. The database only holds their file names.
+            PlaylistCovers.dir.listFiles { f -> f.isFile && PlaylistCovers.isCoverFile(f.name) }?.forEach { file ->
+                zip.putNextEntry(ZipEntry("$COVERS_FOLDER/${file.name}"))
+                FileInputStream(file).use { it.copyTo(zip) }
+                zip.closeEntry()
+                count++
+            }
         }
         if (count == 0) {
             target.delete()
@@ -99,6 +108,11 @@ object BackupManager {
                         count++
                         Timber.i("Restored saved account $name")
                     }
+                } else if (path == "$COVERS_FOLDER/$name" && PlaylistCovers.isCoverFile(name)) {
+                    // Exact name shape, so an entry cannot climb out of the covers folder
+                    PlaylistCovers.dir.mkdirs()
+                    FileOutputStream(File(PlaylistCovers.dir, name)).use { zip.copyTo(it) }
+                    count++
                 } else if (name in backupFiles) {
                     // The account signed in right now is kept as a saved account rather than
                     // overwritten, so restoring cannot lose it.

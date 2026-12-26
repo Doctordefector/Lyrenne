@@ -53,6 +53,8 @@ internal object LaunchCheck {
     private fun check(say: (String) -> Unit): Boolean {
         say("version: ${com.lyrenne.desktop.update.AutoUpdater.CURRENT_VERSION}")
         say("os: ${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
+        // The runtime ships inside the package, so this is where the build's JDK shows
+        say("java: ${System.getProperty("java.vendor")} ${System.getProperty("java.runtime.version")}")
         say("app dir: ${AppPaths.appDir}")
         say("layout: ${AppPaths.layout.kind}")
         say("data dir: ${AppPaths.dataDir}")

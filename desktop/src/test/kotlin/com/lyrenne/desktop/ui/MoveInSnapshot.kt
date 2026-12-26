@@ -121,6 +121,12 @@ class MoveInSnapshot {
                 shot("movein-matching-$t-$size", w, h, theme) { Backdrop(); MoveInHost() }
                 MoveInController.showForPreview(MoveInDialog.PLAYLIST, playlist = reviewState(PlaylistPhase.REVIEW))
                 shot("movein-review-$t-$size", w, h, theme) { Backdrop(); MoveInHost() }
+                MoveInController.showForPreview(MoveInDialog.PLAYLIST, playlist = reviewState(PlaylistPhase.REVIEW).let { r ->
+                    r.copy(searchRefused = true, matches = r.matches.mapIndexed { i, m ->
+                        if (i in 1..2) TrackMatch(r.source!!.tracks[i], emptyList(), null, MatchQuality.UNCHECKED) else m
+                    })
+                })
+                shot("movein-unchecked-$t-$size", w, h, theme) { Backdrop(); MoveInHost() }
             }
         }
     }

@@ -45,4 +45,20 @@ class SyncQueriesTest {
         q.updateSongMetadata("t", 210, null, null, null, 0, null, null, "s")
         assertEquals(210L, q.getSongById("s").executeAsOne().duration)
     }
+
+    @Test
+    fun `a comma stored as an artist goes, and a name cut at its ampersand comes back`() {
+        insert("s")
+        q.insertArtistIfMissing("UC1", "Earth, Wind", "now")
+        q.insertArtistIfMissing("unknown_44", ",", "now")
+        q.insertArtistIfMissing("UC2", "Simon", "now")
+        listOf("UC1", "unknown_44", "UC2").forEachIndexed { i, id -> q.insertSongArtistMap("s", id, i.toLong()) }
+
+        q.removeSeparatorCredits()
+        q.removeSeparatorArtists()
+        q.restoreCutArtistName(name = "Earth, Wind & Fire", id = "UC1")
+        q.restoreCutArtistName(name = "Paul Simon", id = "UC2")
+
+        assertEquals(listOf("Earth, Wind & Fire", "Simon"), q.getArtistsForSong("s").executeAsList().map { it.name })
+    }
 }

@@ -12,6 +12,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -60,7 +62,7 @@ object YouTubeWrites {
 
     fun addToPlaylist(playlistId: String, videoId: String) {
         if (!isRemote(playlistId)) return
-        push("add to playlist") { YouTube.addToPlaylist(playlistId, videoId) }
+        push("add to playlist") { YouTubeEdits.live.addToPlaylist(playlistId, videoId) }
     }
 
     /**
@@ -83,7 +85,7 @@ object YouTubeWrites {
             setVideoId ?: return@push Result.failure<Unit>(
                     IllegalStateException("song not found in remote playlist")
                 )
-            YouTube.removeFromPlaylist(playlistId, videoId, setVideoId)
+            YouTubeEdits.live.removeFromPlaylist(playlistId, videoId, setVideoId)
         }
     }
 
@@ -102,7 +104,7 @@ object YouTubeWrites {
         likeSettledAt[videoId] = Long.MAX_VALUE
         push(if (liked) "like song" else "unlike song") {
             try {
-                YouTube.likeVideo(videoId, liked)
+                YouTubeEdits.live.likeVideo(videoId, liked)
             } finally {
                 likeSettledAt[videoId] = System.currentTimeMillis()
             }
@@ -111,25 +113,63 @@ object YouTubeWrites {
 
     fun renamePlaylist(playlistId: String, name: String) {
         if (!isRemote(playlistId)) return
-        push("rename playlist") { YouTube.renamePlaylist(playlistId, name) }
+        push("rename playlist") { YouTubeEdits.live.renamePlaylist(playlistId, name) }
     }
 
-    fun deletePlaylist(playlistId: String) {
-        if (!isRemote(playlistId)) return
-        push("delete playlist") { YouTube.deletePlaylist(playlistId) }
+    /** When a playlist was removed here. YouTube's listing can still carry it for a little while. */
+    private val removedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** True for two minutes after [removePlaylist], so a sync does not bring the playlist straight back. */
+    fun playlistRemovedRecently(id: String) =
+        removedAt[id]?.let { System.currentTimeMillis() - it < 120_000 } == true
+
+    /**
+     * Delete a playlist, or take someone else's out of the library (see [playlistRemoval]).
+     * YouTube goes first and the local row only goes once it agreed: the other way round, a refusal
+     * looked like a delete until the next sync brought the playlist back.
+     */
+    fun removePlaylist(playlist: com.lyrenne.desktop.db.Playlist) {
+        val removal = playlistRemoval(playlist.id, playlist.browseId, playlist.bookmarkedAt, playlist.isEditable != 0L) ?: return
+        scope.launch {
+            if (removal != PlaylistRemoval.LOCAL) {
+                if (!isLoggedIn) {
+                    _lastError.value = "Sign in to remove \"${playlist.name}\" from your YouTube account."
+                    return@launch
+                }
+                val result = if (removal == PlaylistRemoval.DELETE_OWN) YouTubeEdits.live.deletePlaylist(playlist.id)
+                    else YouTubeEdits.live.likePlaylist(playlist.id, false)
+                val failure = result.exceptionOrNull()
+                // 404: already gone on YouTube, which is what was asked for.
+                val gone = (failure as? EditRefusedException)?.status == 404
+                if (failure != null && !gone) {
+                    Timber.w("Remove playlist failed ($removal): ${failure.message}")
+                    _lastError.value = "YouTube didn't remove \"${playlist.name}\", so it is still here: ${failure.message?.take(120)}"
+                    return@launch
+                }
+                removedAt[playlist.id] = System.currentTimeMillis()
+            }
+            DatabaseHelper.transaction {
+                DatabaseHelper.clearPlaylistSongs(playlist.id)
+                DatabaseHelper.deletePlaylist(playlist.id)
+            }
+            PlaylistCovers.sweepSoon()
+            Timber.i("Remove playlist ok ($removal)")
+        }
     }
 
     /**
      * Create a playlist, on YouTube when signed in so later edits can mirror, and insert it
      * locally either way. Returns the id to use locally.
      */
-    suspend fun createPlaylist(name: String): String {
+    suspend fun createPlaylist(requested: String): String {
+        // YouTube refuses an empty title outright, and a nameless playlist is useless here too.
+        val name = requested.trim().ifBlank { "New playlist" }
         if (isLoggedIn) {
             val remoteId = withContext(Dispatchers.IO) {
-                runCatching { YouTube.createPlaylist(name) }
+                YouTubeEdits.live.createPlaylist(name)
                     .onFailure {
                         Timber.w("YouTube create playlist failed: ${it.message}")
-                        _lastError.value = "Couldn't create the playlist on YouTube: ${it.message?.take(120)}"
+                        _lastError.value = refusalMessage("the new playlist", it) + " It was saved in Lyrenne; open it and press Put on YouTube to try again."
                     }
                     .getOrNull()
             }
@@ -144,9 +184,114 @@ object YouTubeWrites {
                 return remoteId
             }
         }
-        // Signed out, or YouTube refused — keep it local so the edit isn't lost.
+        // Signed out, or YouTube refused: keep it local so the edit isn't lost.
         return DatabaseHelper.createLocalPlaylist(name)
     }
+
+    /**
+     * Plain words for YouTube refusing a write. A 400/403 on a fresh account is almost always
+     * a Google account that has never been used on YouTube and so has no channel, which YouTube
+     * requires before it lets anyone make a playlist; the message says how to fix that.
+     */
+    fun refusalMessage(what: String, e: Throwable?): String {
+        val m = e?.message.orEmpty()
+        return if ("400" in m || "403" in m || "INVALID_ARGUMENT" in m || "PERMISSION_DENIED" in m)
+            "YouTube didn't accept $what. If this Google account has never been used on YouTube, " +
+                "open music.youtube.com once and create a channel, then try again."
+        else "Couldn't reach YouTube with $what: ${m.take(100)}"
+    }
+
+    data class PushResult(val remoteId: String, val total: Int, val refused: Int)
+
+    /** A Put on YouTube in progress or just finished, by local playlist id. */
+    data class PushState(val done: Int, val total: Int, val result: PushResult? = null, val error: String? = null) {
+        val running get() = result == null && error == null
+    }
+
+    private val _pushes = MutableStateFlow<Map<String, PushState>>(emptyMap())
+    val pushes: StateFlow<Map<String, PushState>> = _pushes.asStateFlow()
+
+    /**
+     * Starts [pushLocalPlaylist] in this object's own scope, not a screen's: leaving the playlist
+     * page cancelled the screen-scoped version halfway (2.27.3), leaving YouTube with part of it.
+     * A second press while one runs does nothing.
+     */
+    fun startPush(localId: String, total: Int) {
+        if (_pushes.value[localId]?.running == true) return
+        _pushes.value = _pushes.value + (localId to PushState(0, total))
+        scope.launch {
+            val r = pushLocalPlaylist(localId) { done, all -> _pushes.value = _pushes.value + (localId to PushState(done, all)) }
+            _pushes.value = _pushes.value + (localId to r.fold(
+                { PushState(it.total, it.total, result = it) },
+                { PushState(0, total, error = it.message ?: "YouTube didn't accept it") }
+            ))
+        }
+    }
+
+    /**
+     * Put a Lyrenne-only playlist (an "LP" id: made signed out, imported without the YouTube box,
+     * or made while YouTube was refusing) on YouTube: create it there, add its songs one at a time
+     * in order (concurrent adds land shuffled, and a burst does not look like a person), then swap
+     * the local copy over to the YouTube id so later edits mirror. The local copy is only replaced
+     * once YouTube has the playlist, so a failure leaves everything as it was.
+     */
+    suspend fun pushLocalPlaylist(localId: String, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result<PushResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                check(isLoggedIn) { "Sign in to put playlists on YouTube" }
+                require(!isRemote(localId)) { "This playlist is already on YouTube" }
+                val playlist = DatabaseHelper.getPlaylistById(localId).first() ?: error("Playlist not found")
+                val songs = DatabaseHelper.getSongsForPlaylist(localId).first()
+                val remoteId = YouTubeEdits.live.createPlaylist(playlist.name).getOrElse { e ->
+                    Timber.w("Put on YouTube: create failed: ${e.message}")
+                    _lastError.value = refusalMessage("the playlist", e)
+                    throw IllegalStateException(refusalMessage("the playlist", e))
+                }
+                var refused = 0
+                songs.forEachIndexed { i, song ->
+                    val r = YouTubeEdits.live.addToPlaylist(remoteId, song.id)
+                    // Stopped halfway: never swap the local copy.
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (r.isFailure) {
+                        if (refused == 0) Timber.w("Put on YouTube: a song was refused: ${r.exceptionOrNull()?.message?.take(200)}")
+                        refused++
+                    }
+                    onProgress(i + 1, songs.size)
+                    kotlinx.coroutines.delay(150)
+                }
+                val cover = PlaylistCovers.carryOver(localId, remoteId)
+                DatabaseHelper.transaction {
+                    DatabaseHelper.insertPlaylist(
+                        id = remoteId, name = playlist.name, browseId = remoteId, isEditable = true,
+                        bookmarkedAt = java.time.LocalDateTime.now().toString(), thumbnailUrl = cover
+                    )
+                    songs.forEachIndexed { i, song -> DatabaseHelper.addSongToPlaylist(remoteId, song.id, i) }
+                    DatabaseHelper.clearPlaylistSongs(localId)
+                    DatabaseHelper.deletePlaylist(localId)
+                }
+                PlaylistCovers.sweepSoon()
+                Timber.i("Put on YouTube: \"${playlist.name}\" is $remoteId, ${songs.size} songs, $refused refused")
+                PushResult(remoteId, songs.size, refused)
+            }
+        }
+}
+
+/** What removing a playlist does. */
+enum class PlaylistRemoval {
+    /** Only a row in Lyrenne: made here, or no longer in the YouTube library. */
+    LOCAL,
+    /** The user's own YouTube playlist: deleted there too. */
+    DELETE_OWN,
+    /** Someone else's playlist saved to the library: unsaved, never deleted. */
+    REMOVE_SAVED,
+}
+
+/** Null for the playlists YouTube makes itself (Liked Music, Episodes for Later, Sounds from Shorts). */
+fun playlistRemoval(id: String, browseId: String?, bookmarkedAt: String?, isEditable: Boolean): PlaylistRemoval? = when {
+    id.removePrefix("VL") in setOf("LM", "SE", "SS") -> null
+    browseId == null || bookmarkedAt == null -> PlaylistRemoval.LOCAL
+    isEditable -> PlaylistRemoval.DELETE_OWN
+    else -> PlaylistRemoval.REMOVE_SAVED
 }
 
 /** Like or unlike locally and on YouTube. The song may not be in the library yet, so add it first. */

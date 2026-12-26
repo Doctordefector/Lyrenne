@@ -1,29 +1,48 @@
 <div align="center">
 
-<img src=".github/lyrenne-banner.svg?v=1" width="100%"
-     alt="Lyrenne Music Player, a free open source YouTube Music player for Windows, macOS and Linux">
+<img src=".github/lyrenne-banner.svg?v=2" width="100%"
+     alt="Lyrenne: YouTube Music for people who game and stream">
 
-# Lyrenne Music Player: YouTube Music for Windows, macOS and Linux
+# Lyrenne: YouTube Music for people who game and stream
 
-[![Latest release](https://img.shields.io/github/v/release/Doctordefector/Lyrenne?style=for-the-badge&label=download&labelColor=0a0a0a&color=A37C43)](https://github.com/Doctordefector/Lyrenne/releases/latest)
-[![Portable](https://img.shields.io/badge/install-portable%20zip-A37C43?style=for-the-badge&labelColor=0a0a0a)](https://github.com/Doctordefector/Lyrenne/releases/latest)
+**Lyrics over your game. Your music on your stream. Hotkeys that work mid-match.**
+A free, open source YouTube Music player for Windows, macOS and Linux, with no ads and no telemetry.
+
+[![Download](https://img.shields.io/github/v/release/Doctordefector/Lyrenne?style=for-the-badge&label=download&labelColor=0a0a0a&color=A37C43)](https://doctordefector.github.io/Lyrenne/#download)
+[![Discussions](https://img.shields.io/badge/ask-discussions-A37C43?style=for-the-badge&labelColor=0a0a0a)](https://github.com/Doctordefector/Lyrenne/discussions)
 [![License](https://img.shields.io/badge/license-GPL--3.0-777777?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-777777?style=for-the-badge&labelColor=0a0a0a)](https://github.com/Doctordefector/Lyrenne/releases/latest)
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-777777?style=for-the-badge&labelColor=0a0a0a)](#macos)
-[![Linux](https://img.shields.io/badge/Linux-AppImage%20%7C%20.deb%20%7C%20.rpm-777777?style=for-the-badge&labelColor=0a0a0a)](#linux)
 
-**A free, open source YouTube Music desktop player for Windows, macOS and Linux, built for people
-who play music while they game and stream.** Your real library, your real playlists, synced
-lyrics and offline downloads, plus global hotkeys and lyrics over your game, an OBS overlay, a
-phone remote with no app to install, and a full-screen karaoke Stage. No ads, no telemetry.
+<img src="docs/images/demo.webp" width="880"
+     alt="Lyrenne's overlay in the corner of a driving scene: Never Gonna Give You Up with its lyrics lighting up word by word, a skip to the next song, then the full-window karaoke Stage">
 
-[**Download**](https://github.com/Doctordefector/Lyrenne/releases/latest) ·
+<sub>The real Lyrenne overlay and Stage, over an illustrated scene rather than a real game.</sub>
+
+[**Download**](https://doctordefector.github.io/Lyrenne/#download) ·
 [Website](https://doctordefector.github.io/Lyrenne/) ·
-[Features](#features) · [For gamers and streamers](#for-gamers-and-streamers) · [Coming from MetroList?](#coming-from-metrolist) · [Other versions](#other-versions) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source)
+[Install](#install) · [Features](#features) · [VR, Steam Deck, iPad](#other-versions) · [Coming from MetroList?](#coming-from-metrolist) · [Troubleshooting](#troubleshooting)
 
 </div>
 
+| | |
+|:---:|:---:|
+| <img src="docs/images/screenshot.jpg" alt="Lyrenne's Library with liked songs, the player bar and synced lyrics in the side panel"> | <img src="docs/images/stage.jpg" alt="Stage: the cover beside large karaoke lyrics over a background in the cover's colours"> |
+| **Your library, synced both ways.** Likes and playlists you change here change on YouTube Music. | **Stage.** Full-window karaoke for a second screen or a party. |
+| <img src="docs/images/game-mode.png" alt="The in-game overlay with the song and its current lyric line"> | <img src="docs/images/rewind.jpg" alt="A Rewind card summing up a year of listening"> |
+| **Game Mode.** A click-through overlay and global hotkeys. | **Rewind.** Your listening recap for any week, month or year. |
+
+<sub>Demo library: the songs and artists are made up, apart from one.</sub>
+
 ---
+
+## For gamers and streamers
+
+| | |
+|---|---|
+| **Game Mode** | Global hotkeys that work while a game has focus (play/pause, skip, like, volume, seek), and a click-through overlay that shows the song or karaoke lyrics over borderless and windowed games without ever stealing focus (the overlay is Windows only). Settings > Game Mode |
+| **Stream overlay** | An OBS Browser Source with the song, cover art and word-by-word lyrics, in card, lyrics or ticker layouts. Optional `now-playing.txt`, `.json` and `cover.jpg` for text sources and Streamer.bot. Settings > Integrations > Lyrenne Link |
+| **Phone remote** | Scan a QR code and control Lyrenne from your phone's browser: play, skip, seek, search, queue and live lyrics. Off until you turn it on, and only on your own network |
+| **Stage** | Full-window karaoke lyrics over a background that moves with the cover's colours. Ctrl+Shift+F, then F11 for full screen |
+| **Also plays** | On your wrist in VR, and in the Steam Deck's Quick Access Menu (see [Other versions](#other-versions)) |
 
 ## Other versions
 
@@ -32,16 +51,6 @@ phone remote with no app to install, and a full-screen karaoke Stage. No ads, no
 | **PC VR** | [Lyrenne VR](https://github.com/Doctordefector/Lyrenne-VR): your music on your wrist in any SteamVR or Virtual Desktop (VDXR) game. Glance to see the song and synced lyrics, point to play, skip or change the volume. |
 | **iPad** | [Lyrenne for iPad](https://github.com/Doctordefector/Lyrenne-iPad): a sideloadable version with synced lyrics. |
 | **Steam Deck** | [Lyrenne for Decky](https://github.com/Doctordefector/Lyrenne-Decky): play your music in Game Mode from the Quick Access Menu while you game. |
-
-## For gamers and streamers
-
-| | |
-|---|---|
-| **Game Mode** | Global hotkeys that work while a game has focus (play/pause, skip, like, volume, seek), and a click-through overlay that shows the song or karaoke lyrics over borderless and windowed games without ever stealing focus. Settings > Game Mode |
-| **Stream overlay** | An OBS Browser Source with the song, cover art and word-by-word lyrics, in card, lyrics or ticker layouts. Optional `now-playing.txt`, `.json` and `cover.jpg` for text sources and Streamer.bot. Settings > Integrations > Lyrenne Link |
-| **Phone remote** | Scan a QR code and control Lyrenne from your phone's browser: play, skip, seek, search, queue and live lyrics. Off until you turn it on, and only on your own network |
-| **Stage** | Full-window karaoke lyrics over a background that moves with the cover's colours. Ctrl+Shift+F, then F11 for full screen |
-| **Also plays** | On your wrist in VR, and in the Steam Deck's Quick Access Menu (see [Other versions](#other-versions)) |
 
 ## Coming from MetroList?
 
@@ -126,7 +135,7 @@ installs it through your system's password prompt.
 | **Sound** | 10-band equalizer with typed values and shareable presets, AutoEQ headphone correction for 8,000+ models fitted so nothing clips, SponsorBlock skipping of non-music parts and sponsor reads (private hashed lookup, off until you turn it on) with Undo and marks on the seek bar |
 | **Library** | Full two-way sync with YouTube Music: liked songs, albums, artists and playlists, and every edit you make locally is pushed back to your account. Local playlists, auto playlists, sorting, search across the library or within one playlist, and grid/list views |
 | **Discovery** | Home feed with continuations, Explore (new releases, moods & genres, charts), search with filters and suggestions, Start Radio, autoplay that keeps similar songs coming when your queue runs out, quick picks, podcasts |
-| **Lyrics** | Synced and plain, from a five-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript), word-by-word highlighting where the provider has word timing, manual search when the automatic match is wrong, and size, alignment and click-to-seek options |
+| **Lyrics** | Synced and plain, from a four-provider chain (BetterLyrics → LrcLib → KuGou → YouTube), word-by-word highlighting where the provider has word timing, manual search when the automatic match is wrong, and size, alignment and click-to-seek options |
 | **Social** | Listen Together rooms with live playback sync, Discord Rich Presence, Last.fm and ListenBrainz scrobbling |
 | **Rewind** | A listening recap for any week, month, year or custom dates, built only from your own play history: top songs, artists and albums, listening clock, streaks, biggest discovery. Save any card as an image or play your top 50 |
 | **Accounts** | Keep several YouTube accounts signed in and switch between them with one click, handy on a shared PC |
@@ -156,6 +165,11 @@ with its own VLC playback engine, local database and sync layer written for the 
 - Everything runs locally. No account of its own, no analytics, no server in the middle.
 
 Forks are welcome; it is GPL-3.0 and that is the point.
+
+## Questions and ideas
+
+Ask, suggest or show your setup in [Discussions](https://github.com/Doctordefector/Lyrenne/discussions).
+Bugs go in [Issues](https://github.com/Doctordefector/Lyrenne/issues).
 
 ## Troubleshooting
 

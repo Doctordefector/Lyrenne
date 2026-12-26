@@ -40,12 +40,26 @@ object AutoUpdater {
      * A portable Windows copy replaces itself. On Linux the install belongs to the package manager
      * under a root-owned /opt, so an update downloads the signed .rpm/.deb and hands it to dnf/apt
      * through pkexec. Everything else (winget, Program Files, Flatpak, AppImage, a dev run) says how
-     * to update instead: see [UpdateRoute]. macOS never self-updates: replacing a signed .app in
-     * place breaks its seal, and the PowerShell path must never run there.
+     * to update instead: see [UpdateRoute]. macOS swaps the whole Lyrenne.app for the one inside
+     * the signed DMG, never files inside it (that would break the bundle's seal), and the
+     * PowerShell path must never run there.
      */
     private val route: UpdateRoute by lazy {
-        if (Platform.isMac) UpdateRoute(false, "Download the new DMG and drag Lyrenne into Applications again")
-        else UpdateRoute.decide(Platform.isWindows, com.lyrenne.desktop.AppPaths.layout.kind, linuxPackage, System.getenv())
+        if (Platform.isMac) {
+            val bundle = macBundle
+            UpdateRoute.decideMac(
+                bundle?.absolutePath,
+                bundle != null && bundle.canWrite() && bundle.parentFile?.canWrite() == true
+            )
+        } else UpdateRoute.decide(Platform.isWindows, com.lyrenne.desktop.AppPaths.layout.kind, linuxPackage, System.getenv())
+    }
+
+    /** The Lyrenne.app this JVM runs from (the jar sits in Contents/app), or null in a dev run. */
+    private val macBundle: File? by lazy {
+        if (!Platform.isMac) return@lazy null
+        var dir = runCatching { File(AutoUpdater::class.java.protectionDomain.codeSource.location.toURI()) }.getOrNull()
+        while (dir != null && !dir.name.endsWith(".app")) dir = dir.parentFile
+        dir
     }
 
     val canSelfUpdate: Boolean get() = route.canSelfUpdate
@@ -167,7 +181,10 @@ object AutoUpdater {
                 val portable = Platform.isWindows && isPortableInstall()
                 Timber.i("Install mode: ${linuxPackage ?: if (portable) "portable" else "installed"}")
 
-                val asset = if (linuxPackage != null) {
+                val asset = if (Platform.isMac) {
+                    macAssetName(release.assets.map { it.name }, System.getProperty("os.arch"))
+                        ?.let { name -> release.assets.first { it.name == name } }
+                } else if (linuxPackage != null) {
                     linuxAssetName(release.assets.map { it.name }, linuxPackage!!, System.getProperty("os.arch"))
                         ?.let { name -> release.assets.first { it.name == name } }
                 } else if (portable) {
@@ -182,7 +199,8 @@ object AutoUpdater {
                 }
 
                 if (asset == null) {
-                    val kind = linuxPackage?.let { ".$it package" } ?: if (portable) "portable ZIP" else "installer"
+                    val kind = if (Platform.isMac) "macOS disk image"
+                        else linuxPackage?.let { ".$it package" } ?: if (portable) "portable ZIP" else "installer"
                     Timber.w("No $kind in release assets: ${release.assets.map { it.name }}")
                     _state.value = UpdateState.Error("No $kind found for v$latestVersion")
                     return@launch
@@ -234,7 +252,11 @@ object AutoUpdater {
                     return@launch
                 }
 
-                if (current.isPortable) {
+                if (Platform.isMac) {
+                    _state.value = UpdateState.Downloading(0.99f, current.version)
+                    val staged = stageMacBundle(downloadFile)
+                    _state.value = UpdateState.ReadyToInstall(current.version, staged, isPortable = false)
+                } else if (current.isPortable) {
                     // Extract ZIP to a fresh temp staging dir to avoid leftover locked files
                     val stagingDir = File(updateDir, "staging-${System.currentTimeMillis()}")
                     // Clean up any old staging dirs
@@ -333,10 +355,10 @@ object AutoUpdater {
     fun applyUpdate() {
         val current = _state.value
         if (current !is UpdateState.ReadyToInstall) return
-        if (Platform.isMac) return // never the PowerShell or package path; see canSelfUpdate
-
         try {
-            if (linuxPackage != null) {
+            if (Platform.isMac) {
+                applyMacUpdate(current) // never the PowerShell or package path
+            } else if (linuxPackage != null) {
                 applyLinuxPackageUpdate(current)
             } else if (current.isPortable) {
                 applyPortableUpdate(current)
@@ -444,6 +466,115 @@ object AutoUpdater {
 
         Timber.i("Update script launched, exiting...")
         Runtime.getRuntime().exit(0)
+    }
+
+    // ==================== macOS ====================
+
+    /**
+     * Copies Lyrenne.app out of the verified DMG to a hidden sibling of the running bundle, so the
+     * swap after quitting is two renames on one volume. The copy's own signature is checked too:
+     * the DMG's .sig proves where it came from, this proves ditto copied it whole.
+     *
+     * Nothing downloaded here gets the quarantine flag (only browsers and other LSFileQuarantine
+     * apps set it), so Gatekeeper does not stop the new copy on its first launch.
+     */
+    private fun stageMacBundle(dmg: File): File {
+        val bundle = macBundle ?: throw IllegalStateException("Not running from Lyrenne.app")
+        val staged = File(bundle.parentFile, ".Lyrenne-update.app")
+        staged.deleteRecursively()
+        val mnt = Files.createTempDirectory("lyrenne-dmg").toFile()
+        try {
+            run("hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt.path, dmg.path)
+            try {
+                val src = File(mnt, "Lyrenne.app")
+                if (!src.isDirectory) throw Exception("The disk image holds no Lyrenne.app")
+                run("ditto", src.path, staged.path)
+            } finally {
+                runCatching { run("hdiutil", "detach", mnt.path, "-force") }
+            }
+            run("codesign", "--verify", "--deep", "--strict", staged.path)
+        } catch (e: Exception) {
+            staged.deleteRecursively()
+            throw e
+        } finally {
+            mnt.delete()
+            dmg.delete()
+        }
+        Timber.i("Staged ${staged.path}")
+        return staged
+    }
+
+    /** Runs a command to completion and throws with its output if it fails. */
+    private fun run(vararg cmd: String) {
+        val proc = ProcessBuilder(*cmd).redirectErrorStream(true)
+            .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
+        val output = proc.inputStream.bufferedReader().readText()
+        val code = proc.waitFor()
+        if (code != 0) {
+            Timber.e("${cmd.first()} failed ($code): ${output.takeLast(500)}")
+            throw Exception("${cmd.first()} failed (exit $code)")
+        }
+    }
+
+    /**
+     * A detached shell waits for this process to go (SingleInstance would otherwise hand the new
+     * launch straight back to us), renames the old bundle aside, moves the staged one in, puts
+     * the old one back if that fails, and opens whichever is there.
+     */
+    private fun applyMacUpdate(state: UpdateState.ReadyToInstall) {
+        val bundle = macBundle
+        if (bundle == null || !state.updateFile.isDirectory) {
+            _state.value = UpdateState.Error("The downloaded update is gone. Check for updates again.")
+            return
+        }
+        val updateDir = getUpdateDirectory()
+        Files.createDirectories(updateDir.toPath())
+        val script = File(updateDir, "lyrenne-update.sh")
+        script.writeText(buildMacUpdateScript(
+            pid = ProcessHandle.current().pid(),
+            stagedPath = state.updateFile.absolutePath,
+            appPath = bundle.absolutePath,
+            logPath = File(updateDir, "update.log").absolutePath
+        ))
+        ProcessBuilder("/bin/sh", script.absolutePath)
+            .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        Timber.i("Update script launched, exiting...")
+        Runtime.getRuntime().exit(0)
+    }
+
+    /** Quotes for a POSIX shell single-quoted literal; `'` is the only character it needs to escape. */
+    internal fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    internal fun buildMacUpdateScript(pid: Long, stagedPath: String, appPath: String, logPath: String): String {
+        val old = File(File(appPath).parentFile, ".Lyrenne-previous.app").absolutePath
+        return """
+            #!/bin/sh
+            NEW=${shQuote(stagedPath)}
+            APP=${shQuote(appPath)}
+            OLD=${shQuote(old)}
+            exec >>${shQuote(logPath)} 2>&1
+            echo "=== Lyrenne update ${'$'}(date) ==="
+            n=0
+            while kill -0 $pid 2>/dev/null && [ ${'$'}n -lt 300 ]; do sleep 0.2; n=${'$'}((n+1)); done
+            rm -rf "${'$'}OLD"
+            if mv "${'$'}APP" "${'$'}OLD"; then
+              if mv "${'$'}NEW" "${'$'}APP"; then
+                echo "Swapped in the new bundle"
+                rm -rf "${'$'}OLD"
+              else
+                echo "ERROR: could not move the new bundle in, restoring the old one"
+                mv "${'$'}OLD" "${'$'}APP"
+              fi
+            else
+              echo "ERROR: could not move the old bundle aside"
+            fi
+            rm -rf "${'$'}NEW"
+            open "${'$'}APP"
+            rm -f "${'$'}0"
+        """.trimIndent() + "\n"
     }
 
     fun dismiss() {
@@ -686,6 +817,12 @@ object AutoUpdater {
         return names.firstOrNull { it.endsWith(tag) }
     }
 
+    /** `Lyrenne-X-macos-arm64.dmg` on Apple Silicon, `-macos-x64.dmg` on Intel (and under Rosetta). */
+    internal fun macAssetName(names: List<String>, osArch: String?): String? {
+        val tag = if (osArch == "aarch64" || osArch == "arm64") "-macos-arm64.dmg" else "-macos-x64.dmg"
+        return names.firstOrNull { it.endsWith(tag) }
+    }
+
     internal fun isNewerVersion(latest: String, current: String): Boolean {
         val lParts = latest.split(".").mapNotNull { it.toIntOrNull() }
         val cParts = current.split(".").mapNotNull { it.toIntOrNull() }
@@ -701,7 +838,8 @@ object AutoUpdater {
     private fun getUpdateDirectory(): File {
         // Linux: /opt is root's. The data dir is ours alone, unlike a guessable /tmp path that
         // another user could pre-create and swap the package in between the check and the install.
-        if (Platform.isLinux) return File(com.lyrenne.desktop.AppPaths.dataDir, "updates")
+        // macOS too: the bundle itself must never be written into.
+        if (Platform.isLinux || Platform.isMac) return File(com.lyrenne.desktop.AppPaths.dataDir, "updates")
 
         // Put updates next to the app, not in Roaming
         val appDir = findAppDirectory()

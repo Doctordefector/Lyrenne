@@ -4,6 +4,7 @@
 Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop (JVM).
 - **Upstream**: https://github.com/MetrolistGroup/Metrolist (innertube synced to upstream/main @ 9285e7a96, after v13.6.3, on 2026-08-21; other shared modules unchanged since v13.6.0; upstream is in maintenance mode)
 - **Don't sync upstream past `9285e7a96` without a plan** (checked 2026-10-26): upstream moved most of `innertube` into an external library, InnerTubeX, and deleted `shazamkit`. The documented copy-the-module sync would break stream playback, downloads and song recognition here; adopting InnerTubeX is a port of its own
+  - Checked again 2026-12-24: our `innertube` is still the last version that module had. Its successor is `MetrolistGroup/innertubex` (JitPack, v0.14.0, JVM target available). It is a different API (raw `InnerTube` plus parsed pages, no `YouTube` object) so it is a port, nearly done (see Moving to innertubex). Until then, carry fixes over by hand: the web and TV client versions came from its `YouTubeClient.kt` that day
   - Sync method: `git checkout upstream/main -- innertube`, delete files upstream removed, then re-apply the thumbnail empty-defaults patch (see InnerTube modifications below). The old accountIndex patch is gone: upstream replaced it with `authUser` (AuthManager sets `YouTube.authUser`)
   - Stream URLs are deobfuscated through NewPipeUtils (signatureCipher + n throttle param) in DesktopPlayer and DownloadManager, using the MetrolistExtractor fork at commit f0a00f5. That commit builds on openjdk17, which JVM 21 accepts. Do NOT bump to the fork's 3cd3341: it builds on openjdk25 and Gradle refuses it for our JVM 21 toolchain
   - kizzy module: upstream deleted it; our copy remains in repo but is NO LONGER compiled into desktop (was never referenced — desktop Discord RPC is the named-pipe DiscordRPC.kt)
@@ -39,7 +40,9 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Search with filters (songs, videos, albums, artists, playlists) + suggestions
 - Audio playback via VLC (streaming + local files)
 - Download management with progress tracking, resume after interruption, auto-retry, and per-playlist folders
-- Queue management (add, remove, shuffle, repeat, play next)
+- Ctrl+click (Cmd on a Mac) on any song row picks songs across lists; a bar at the bottom then plays them next or adds them to the queue, in pick order. A plain click drops the pick. Lives in `TrackRow` + `SongSelection`, so every list gets it (`SongSelectionTest`)
+- Queue management (add, remove, shuffle, repeat, play next). Remove and Clear in the queue panel act at once and offer Undo for 6 s (`DesktopPlayer.undoQueueChange`, `QueueUndoTest`)
+- An album's or playlist's download button shows where its songs stand (`CollectionDownloadButton`): asks before 10 or more, a progress ring that stops while it works, Retry for failed songs, Remove once all are on disk (`CollectionDownloadTest`)
 - Media key shortcuts (space, Ctrl+P, Ctrl+Right/Left, Ctrl+S, Ctrl+R, hardware media keys)
 - Text field focus detection — keyboard shortcuts suppressed while typing
 - Settings UI with persistence (properties file)
@@ -74,6 +77,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Explore screen (new releases, moods & genres via innertube, Charts via generic BrowseScreen FEmusic_charts)
 - Generic BrowseScreen for any browseId (moods, charts drill-down)
 - Local playlists (create/rename/delete, add/remove songs, move up/down reorder, LocalPlaylistScreen)
+- Custom playlist covers (pick a picture, crop it, synced with YouTube). See Playlist covers
 - Auto playlists (Liked Songs, Downloaded, Most Played) in Library playlists tab
 - PlaylistPickerDialog with inline "New playlist" creation
 - Context menus everywhere (MiniPlayer, search results, library songs: Play Next/Add Queue/Add to Playlist/Start Radio/Download/Like)
@@ -82,7 +86,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Hide explicit content filter (search, home, explore, browse)
 - Quick picks home section (radio seeded from last listen event, setting; hidden when YouTube's feed has its own)
 - Randomize home sections (setting)
-- Lyrics: 5-provider chain (BetterLyrics → LrcLib → KuGou → YouTube lyrics → YouTube transcript)
+- Lyrics: 4-provider chain (BetterLyrics → LrcLib → KuGou → YouTube, timed when YouTube has them so). BetterLyrics' 401 means the song is not in its cache; anything else needs an API key. YouTube transcripts were a fifth until 2.29: YouTube answers 400 to them. KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
 - Lyrics customization (text size 12-32pt, alignment left/center/right, click-to-seek toggle)
 - Lyrics timing per song, editing or writing lyrics by hand (LRC or plain, or a loaded .lrc), and romanization under lines in other scripts. See Lyrics: timing, editing, romanization
 - Recognition history (RecognitionHistory table, list on Ready state, play from history)
@@ -128,6 +132,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 |------|---------|
 | db/DatabaseHelper.kt | SQLDelight wrapper, queue persistence, song/album/artist/playlist CRUD |
 | playback/DesktopPlayer.kt | VLC playback engine, queue management, shuffle/repeat, stream URL resolution |
+| playback/StreamUrls.kt | Stream URLs found or being looked up, kept until near expiry; `SessionOrder`: account or signed out first |
 | download/DownloadManager.kt | Download queue, HTTP streaming with progress, m4a storage, resume, retry, per-playlist folders |
 | download/SleepGuard.kt | Holds off system sleep while the download queue drains (kernel32 SetThreadExecutionState) |
 | download/CarExport.kt | ffmpeg-backed export/normalize to MP3 for USB/CD (loudnorm + stereo, optional dual mono) |
@@ -190,7 +195,8 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 #### UI Components
 | File | Purpose |
 |------|---------|
-| ui/components/MiniPlayer.kt | Player bar with seek, controls, volume, queue/lyrics buttons |
+| ui/components/MiniPlayer.kt | Player bar with seek, controls, volume, two pinned panel buttons (`DockSlot`) |
+| ui/components/SidePanel.kt | The right panel's tab strip (Up next / Lyrics / History), `HistoryPanel`, and `DockSlot` |
 | ui/components/UpdateBadge.kt | Floating "update waiting" pill below the title row, navigates to Settings |
 | ui/components/LyricsPanel.kt | Synced/plain lyrics sidebar with auto-scroll, word highlight, search dialog |
 | ui/components/AccountSwitcher.kt | Saved accounts under the Settings account card: switch, remove, add |
@@ -211,16 +217,68 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 | File | Change |
 |------|--------|
 | Thumbnails.kt, ThumbnailRenderer.kt | Thumbnail fields carry empty defaults so a tile with no artwork (e.g. an empty playlist in the library grid) decodes instead of aborting the whole browse response with a MissingFieldException (issue #2). Re-apply after every upstream sync |
+| InnerTube.player, YouTube.player | `anonymous` + `anonymousVisitorData`: a player request with no cookie, no `onBehalfOfUser` and a visitor ID of its own, sent while signed in. When every client refuses the signed-in session, `DesktopPlayer.getStreamUrl` and `DownloadManager.getStreamInfo` run the chain once more this way, with `AuthManager.anonymousVisitorData()` (fetched without cookies, cached). A real Mac (2026-12) had one session refused by every client (VISIONOS `400 FAILED_PRECONDITION`, ANDROID_VR bot check, the rest 403) while signed out played. VISIONOS sends no cookie at all, only the visitor ID. `StreamResolutionSmokeTest.refusedSessionFallsBackToSignedOut` checks the second pass live. Re-apply after every upstream sync |
+| InnerTube.onBehalfOfUserRejected, withRetry | Since 2026-12 YouTube answers `400 INVALID_ARGUMENT` to playlist writes (create, add, rename) whose context carries `onBehalfOfUser` for an ordinary account; the same request without it succeeds (checked live). Every request goes out with it until one is refused that way, then `withRetry` retries once without it and leaves it out for the session (reset when `dataSyncId` changes, so a brand account is asked again). Re-apply after every upstream sync |
+| YouTube.uploadCustomThumbnailLink | Takes the upload id from either header YouTube uses and ignores unknown fields in the upload's answer, as innertubex does. Re-apply after every upstream sync |
 | InnerTube.browse, YouTube.playlist / playlistContinuation | `anonymous` flag sends a browse signed out even when `useLoginForBrowse` is on. The owner's view of a playlist with voting on stops at 100 songs with no next-page token, the signed-out view pages normally (issue #20), so `loadPlaylistFirstPage` (PlaylistScreen.kt) pages that case signed out. Re-apply after every upstream sync |
 
+### Moving to innertubex
+
+One stage at a time, each with the old code still behind it until it has shipped and held up.
+
+1. **Streams: done** (`playback/StreamExtraction.kt`). `DesktopPlayer.getStreamUrl` and
+   `DownloadManager.getStreamInfo` ask it first, then walk the old client chain. SABR, HLS and
+   range-bounded streams are off because VLC and the downloader need a plain URL, and each URL still
+   passes `streamStatus`. Two sessions share one player-script cache; the signed-out one never gets a
+   cookie. The library names clients by profile (`VISIONOS_0_1__nopo`), which is what `skip` takes.
+   `StreamExtractionSmokeTest` runs it live, signed out.
+   - **Skips do not wait for YouTube** (issue #37, `StreamUrlsTest`): the next song's URL is looked up 750 ms
+     into the current one, and URLs are kept until half an hour before their `expire=`. Lookups run on the
+     player's scope, never the caller's thread, and callers of one song share one. `getStreamUrl` therefore must
+     not touch the player's state: it also runs for songs not playing. A kept URL VLC cannot open is
+     replaced once without skipping its client; only a fresh one that fails blames the client.
+   - An account refused two songs in a row goes second for ten minutes (`SessionOrder`); it is still asked.
+2. **Likes and playlist edits: done** (`sync/YouTubeEdits.kt`). Covers are not: innertubex 0.14.0
+   leaves `imageKey` out and YouTube refuses the edit with 400, so they stay on `innertube`. innertubex returns a
+   refused edit as an ordinary response, so `YouTubeEdits` checks every status and fails with
+   `EditRefusedException`; never call the library's write functions directly. It also carries the
+   `onBehalfOfUser` retry, remembered per account. A dropped connection repeats a like, rename or
+   removal but never an add or a new playlist, which may have arrived. `YouTubeEditsTest` pins it
+   offline. There is no old path behind this one: trying an edit twice through two libraries could
+   do it twice.
+3. **Everything read, and play reports: done** (`innertube/.../YouTubeReads.kt`): home, search, suggestions,
+   library, playlists, albums, artists, podcasts, radio, lyrics, history, account, visitor IDs.
+   - **Only innertubex's requests are used, not its page models.** Those leave out what the screens need:
+     whether a playlist is the listener's own, a playlist's entry ids for removal, voting playlists' signed-out
+     paging, library state. So `YouTube.kt` and `pages/` still read the answers, and are ours to maintain now.
+   - Search, suggestions, queue and lyrics never carry the account; `next`, the account menu and anything
+     with `setLogin` do. `YouTubeReadsTest` pins which is which.
+   - **innertubex cancels a signed-in request when its session changes** (refreshed cookies, another account)
+     and throws CancellationException though nobody cancelled the caller. Reads and stream lookups ask again as
+     the new session; an edit is reported as failed, since it may have arrived. Always check the caller's own
+     job (`ensureActive`) before treating that exception as the end.
+   - **Artist credits** (`splitArtistsByConjunction`, `PageHelper.metadataRuns`): a linked name is never split, text
+     with a space on both sides is a separator in any language, and a row's columns stay apart. `ArtistCreditTest`
+     holds real rows. The library's old wrong credits are repaired at startup and by a full sync.
+   - A play's tracking URL is left out of the player answer unless it is asked for with the player script's
+     timestamp (`StreamExtraction.signatureTimestamp`).
+   - `YouTubeReadsLiveCheck -PliveAccount` lists what every read returns, signed in and out, into
+     `build/reads-<LYRENNE_READS>.txt`: run it before and after a change here and compare the two.
+4. What still goes through the old `InnerTube.kt`: playlist covers (until innertubex sends `imageKey`) and the
+   old stream chain behind `StreamExtraction`, with NewPipeUtils and MetrolistExtractor. Once streams have
+   shipped and held up, delete that chain, both of those and `innertube/strategy`.
+
+The `android` branch has its own copy of `innertube/` with calls removed here. Do not copy this folder over it.
+
 ### Build
+- **CI builds with Amazon Corretto 21** (setup-java, all three workflows). It was Temurin until 2.28.0, when a breach of Adoptium's CI (2026-12-24) took their API offline. The JDK is not only a build tool: jlink puts it in every package, so changing it changes what ships. The smoke tests print its vendor (`java: Amazon.com Inc. ...`)
 - `desktop/build.gradle.kts` — Compose Desktop config, JVM 21, SQLDelight, protobuf
 - Root `settings.gradle.kts` must include `desktop` module
 - Root `build.gradle.kts` must declare Compose Desktop + Kotlin Compose plugins
 - **Shared module sources**: innertube, lrclib, kizzy, lastfm, shazamkit included via `kotlin.srcDir()` (not project dependencies — Android libraries can't be consumed by JVM)
 - **Timber shim**: SLF4J-backed drop-in for Android's Timber
-- **Protobuf**: Plugin `com.google.protobuf` v0.9.4, proto files at `desktop/src/main/proto/`, needs `DuplicatesStrategy.EXCLUDE` on processResources
-- **Dependencies**: vlcj 4.8.3, Coil 3.3.0, Ktor 3.4.1, SQLDelight 2.0.2, OkHttp 4.12.0, Protobuf-java 3.25.5, brotli, MetrolistExtractor f0a00f5, org.json, SLF4J simple
+- **Protobuf**: Plugin `com.google.protobuf` v0.10.1, proto files at `desktop/src/main/proto/` (the default folder; naming it again in `sourceSets` fails the build as a duplicate), needs `DuplicatesStrategy.EXCLUDE` on processResources
+- **Dependencies**: Kotlin 2.5.0, Compose 1.13.0, Gradle 9.9.4, vlcj 4.12.1, Coil 3.7.0, Ktor 3.6.3, SQLDelight 2.4.1, OkHttp 5.5.1, Protobuf-java 4.37.1, brotli, MetrolistExtractor f0a00f5, org.json, SLF4J simple
 - **Distribution**: Portable ZIP only (no EXE/MSI installers)
 - **CRITICAL: ZIP creation**: NEVER use PowerShell `Compress-Archive` — it uses backslashes in entry names which breaks Java's `ZipEntry.isDirectory()`. Use `7z a -tzip` instead
 
@@ -362,6 +420,12 @@ interpolate something; assign a new variable at the top of the script instead.
   `cacheSize` preference, which until then was stored, saved and shown in Settings while nothing
   read it. The memory cache is a fixed 64 MB rather than a percentage of heap, so changing the heap
   cap cannot silently resize it.
+- **Covers are fetched at the size they are drawn** (`art/ArtUrl.kt`, `ArtSizeInterceptor` in that
+  loader). Innertube's URLs carry whatever size their list needed, often 60 or 120 px, and were
+  stretched over the player, Stage and detail headers. The interceptor rewrites the `=wN-hN` / `=sN`
+  suffix on Google's image hosts to the drawn size, rounded up to 120/226/544/800/1200 so the caches
+  share entries. Video stills stay on `mqdefault` (see `squareCropFriendly`): hqdefault is 4:3 with
+  black bars. Media sessions and Discord ask for 544 / 512. Android and iPad do the same.
 - **`-Xmx512m` is set in `build.gradle.kts`.** Without a ceiling the JVM takes a quarter of physical
   RAM (8 GB on a 32 GB machine), GC never has a reason to run, and a measured install sat at 455 MB.
 - **G1 and the JIT are trimmed too** (same `jvmArgs`, so Windows and the Linux packages both get
@@ -371,6 +435,12 @@ interpolate something; assign a new variable at the top of the script instead.
   What remains is ~200 MB of native memory outside the JVM (Skia render surfaces, AWT).
   Measure with `JAVA_TOOL_OPTIONS=-XX:NativeMemoryTracking=summary` and
   `jcmd <child Lyrenne.exe pid> VM.native_memory summary` (the launcher spawns a child JVM).
+- **`NativeMemoryGuard` nudges GC when private bytes grow 256 MB past the last collection**
+  (issue #29: 3 GB after scrolling big playlists). Decoded covers are Skia bitmaps in native memory
+  owned by tiny Java objects, freed only when GC finds those, and a 512 MB heap holding 50 MB never
+  needs one. Measured with UiSnapshot's `mem`/`gc` steps over the 857-song Liked list: 309 to 1019 MB
+  in two passes with the heap at 54 MB; with the guard it stays between 350 and 610 MB.
+  `-XX:+ExplicitGCInvokesConcurrent` keeps its `System.gc()` off the UI thread's pause budget.
 - **Lazy list keys are deliberately partial.** The Library lists (songs, albums, artists, playlists,
   downloads) are keyed on database primary keys. The queue, local playlists, search suggestions and
   home rows are **not**, and must not be: Compose throws on duplicate keys, and those lists can
@@ -397,6 +467,7 @@ endpoints existed the whole time — nothing called them.
 | `updateSongLiked` | `YouTubeWrites.likeSong` |
 | `renamePlaylist` | `YouTubeWrites.renamePlaylist` |
 | `deletePlaylist` | `YouTubeWrites.deletePlaylist` |
+| `setPlaylistThumbnail` | go through `PlaylistCovers.set` / `remove` instead |
 | `createLocalPlaylist` | use `YouTubeWrites.createPlaylist` instead (suspend) |
 
 - Writes are fire-and-forget; the local DB stays the source of truth so edits work offline.
@@ -408,6 +479,22 @@ endpoints existed the whole time — nothing called them.
   the playlist. One extra call, but no schema migration for an id used only on delete.
 - The one place a bare `DatabaseHelper` mutation is correct is `LibrarySync` pruning — that
   reflects remote state inward and must NOT push back out.
+
+### Playlist covers (`sync/PlaylistCovers.kt`, `art/CoverCrop.kt`, `ui/components/PlaylistCoverEditor.kt`)
+
+Change cover / Remove cover sit in the ⋮ menu of the user's own playlists, in Library and on the
+playlist page. The crop window saves a square JPEG of at most 1080 px and 2 MB.
+
+- **YouTube playlists are the exception to local-first**: the picture goes up first and the row
+  changes only when YouTube took it, because every sync writes YouTube's cover over the row. That same
+  sync brings in a cover changed on the phone. For two minutes after a change here the sync keeps our
+  thumbnail (`changedRecently`), since YouTube's listing lags.
+- **Lyrenne-only playlists** keep the file in `data/playlist-covers`, and `thumbnailUrl` holds
+  `cover:<file name>`, never a path: a portable folder moves. Read it through `PlaylistCovers.art`, and
+  hand other clients (Decky, Link) `webUrl`. Files no row names are swept. Backups carry the folder.
+- **Put on YouTube uploads the cover too** (`carryOver`). A refused cover never fails the playlist.
+- A chosen cover on YouTube is told by `studio_square_thumbnail` in its URL, as upstream does.
+- `PlaylistCoverRunCheck -PliveAccount=write` runs the whole round trip on a throwaway playlist.
 
 ## Duration has two sources and they disagree
 
@@ -507,8 +594,8 @@ is a far smaller loss than the echo.
 | Ctrl+S | Toggle shuffle | No |
 | Ctrl+R | Toggle repeat | No |
 | Ctrl+F | Focus search | No |
-| Ctrl+Q | Toggle queue | No |
-| Ctrl+L | Toggle lyrics | No |
+| Ctrl+Q | Open or close the panel's Up next tab | No |
+| Ctrl+L | Open or close the panel's Lyrics tab | No |
 | Ctrl+Shift+F | Open or close Stage | No |
 | F11 | Full screen (while Stage is open) | Yes |
 | Left / Right, Space | Step through Rewind cards (while Rewind is open) | No |
@@ -673,7 +760,12 @@ Two rules that keep them legible, both learned the hard way:
    That includes the surface container ramp, the inverse roles and the error roles.
 
 Every text pairing in both schemes measures at or above 4.5:1. When changing a colour, re-check
-rather than eyeballing it. Note also that in a **dark** scheme `primaryContainer` is a *dark* tone
+rather than eyeballing it.
+
+- **The native title bar follows the theme** (`integration/WindowsTitleBar.kt`,
+  `DWMWA_USE_IMMERSIVE_DARK_MODE`, issue #24). Windows paints it light unless asked.
+- **Tooltips (`Tip`) use `surfaceContainerHighest`/`onSurface`**, not Material's inverse roles,
+  which put a white tooltip on the dark theme. Note also that in a **dark** scheme `primaryContainer` is a *dark* tone
 carrying light text: setting it to the mid-tone brand colour made cards render as flat brown slabs.
 
 ## UI kit: one component per role
@@ -689,9 +781,26 @@ tile or header; five hand-written copies of the song menu had drifted apart befo
 | `DetailHeader` / `DetailTopBar` | Album/playlist/artist/podcast header (big round Play, icon actions, ⋮) and the top bar that shows the name once the header scrolls away |
 | `ScreenTitle`, `ToolHeader`, `PrimaryAction`, `SecondaryAction`, `PillTab`, `SkeletonShelf/Rows` | Titles, buttons, tabs and loading placeholders (`Kit.kt`) |
 | `CollapsibleSearchField`, `PlaylistSortMenu` | Search that opens from an icon, and one sort dropdown |
-| `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab uses them |
+| `ScrollbarLazyColumn`, `ScrollbarLazyGrid`, `lyrenneScrollbarStyle()` | Drop-in LazyColumn / LazyVerticalGrid with a draggable scrollbar on the right (issue #18). Every Library tab, detail screen (album, artist, playlist, podcast), Home, Explore, Search and Stats uses them (#28) |
 | `Tip` | Tooltip; every icon-only button is wrapped in one |
 | `selectedChipColors()` (Theme.kt) | Selected = the primaryContainer family everywhere, never Material's default secondaryContainer |
+| `SidePanelTabs`, `HistoryPanel` (SidePanel.kt) | The right panel: one panel, three tabs |
+| `LyButton`, `LyOutlinedButton`, `LySegmented` (LyButtons.kt) | Every filled and outlined button, and every few-choice row. Material's signature, so a call site only renames; capsules, primary with a soft wash, secondary with a primary-colour hairline. Dialog TextButtons stay Material's |
+
+### One right panel, two pinned dock buttons
+
+- **The right panel is one panel with tabs: Up next, Lyrics, History** (`SidePanelTab`, App.kt's
+  `sidePanel`; null is closed). Queue and lyrics used to be two panels sharing the slot with a flag
+  and a button each. The tab strip carries the only close button; QueueScreen and LyricsPanel lost
+  theirs. Ctrl+Q and Ctrl+L open (or close) their tab, Esc closes the panel.
+- **LyricsPanel stays composed whatever the panel shows**, at zero size when hidden: it is what
+  fetches the playing song's lyrics, which Stage and the game overlay read.
+- **The dock's right zone holds two pinned buttons** (`dockSlots`, default Lyrics + Queue, from
+  `DockSlot`: Lyrics, Queue, History, Stage). Right-click one to swap it; whatever is not pinned is
+  at the top of the ⋯ menu. Stage lost its own conditional dock button, so `dockLayout`'s budget is
+  unchanged. `DockSlot.parse` always gives two distinct buttons, whatever the stored text says.
+- **The rail says how things stand under a label**: Library "N left" / "N failed" while downloads
+  run or have failed (`downloadsStatus`), Together "N in room". `DockSlotsTest` pins both.
 
 ### Show less: Library tabs and a folded Home
 
@@ -727,6 +836,14 @@ it renders signed out with the dev library. Skipped unless asked for:
 
 `size` and `theme` rebuild the scene, so put them before navigation. There is no window, so the
 window-level shortcuts (AppShortcuts) and the floating disc are not exercised.
+
+### README and site media: DemoFootage
+
+`desktop/src/test/.../demo/` renders the screenshots and the clip headless from the real UI, and
+`packaging/site-media.sh` turns them into `docs/images/`. It seeds an invented library and refuses to
+run beside a sign-in, so nothing published shows anyone's account: never replace these with captures of
+a real install. Only the hook of the one real song is quoted, and the game behind the overlay is drawn,
+which the captions say.
 
 ## Sync must be triggered by signing in, not only by launching
 
@@ -878,9 +995,14 @@ a pending read on a synchronous pipe handle blocks writes on it.
 ## Development Notes
 - VLC must be installed on the system for playback to work (bundled VLC also supported)
 - Stream URLs come from `ContentAwareFallbackStrategy`'s client chain (innertube). Each URL is checked
-  with a one-byte request (`DownloadManager.streamStatus`) before use, and a refused one moves on to the
-  next client: an OK player response can carry a URL YouTube 403s (issue #17). If none pass, the first
-  URL is used anyway. Every client's outcome is logged at INFO (`Stream <id>: ...` / `Download <id>: ...`)
+  with an open-ended `Range: bytes=0-` request (`DownloadManager.streamStatus`, status line only, then
+  the call is cancelled) before use, and a refused one moves on to the next client: an OK player
+  response can carry a URL YouTube 403s (issue #17). It was `bytes=0-0` until 2026-12, when some
+  clients' URLs began serving the first 512 KB and refusing anything longer, which a one-byte check
+  passes. If none pass, the first URL is used anyway. Every client's outcome is logged at INFO
+  (`Stream <id>: ...` / `Download <id>: ...`)
+- Signed out, `AuthManager.ensureVisitorData()` fetches a visitor ID before the first stream (signed in it
+  comes with the credentials). Without one most clients answer with a bot check
 - The check is OkHttp's request, not VLC's, so it can pass a URL VLC is then refused. VLC's `error`
   event therefore retries once per start of a song: refused at 0:00, `getStreamUrl(skip = ...)` asks the
   other clients (`lastStreamClient` remembers which gave the URL); died mid-song, a fresh URL resumes
@@ -1040,6 +1162,16 @@ Verify with `Get-StartApps | ? { $_.AppID -like "*lyrenne*" }`. A row reading
 `Lyrenne / com.lyrenne.desktop.Lyrenne` is the exact lookup the flyout performs, and is a far better
 check than squinting at the flyout.
 
+### Taskbar thumbnail buttons (`integration/WindowsThumbBar.kt`, issue #30)
+
+Previous / Play-Pause / Next under the taskbar preview via `ITaskbarList3::ThumbBarAddButtons`
+(slots 15/16, hand-rolled vtable like the shortcut). Clicks arrive as `WM_COMMAND` with
+`THBN_CLICKED` in the high word, so the main window's WNDPROC is subclassed with a JNA callback and
+everything else is passed to AWT's through `CallWindowProcW`; the callback is held in a field so GC
+never frees it. COM lives on its own STA thread. Buttons are re-added on `TaskbarButtonCreated`
+(Explorer restart). Icons are drawn with Java2D at `SM_CXSMICON` and turned into HICONs. To test
+without a mouse: `PostMessage(hwnd, 0x111, 0x18000002, 0)` is a click on Next.
+
 **Two traps, both of which fail silently and cost an evening each:**
 
 1. `InitPropVariantFromString` **is not an export.** It is an inline function in the Windows SDK
@@ -1150,6 +1282,22 @@ Created in `Main.kt`, drawn by `ui/components/FloatingPlayer.kt`. Three things t
 To screenshot it, capture with `CAPTUREBLT`. A plain BitBlt (and `Graphics.CopyFromScreen`) skips
 layered windows, so the disc is invisible in the capture while being perfectly visible on screen.
 
+**Since 2.27 it is drawn as a record** (`FloatingDisc`, stateless, so `FloatingPlayerSnapshot`
+renders it with `-Psnapshots`; drop square covers in `build/snapshots/covers/<name>.jpg` to see real
+art). Chosen with the user over several rounds; what they rejected matters as much:
+- The cover is the centre label and turns (12 s a turn, 30 fps, read only in `graphicsLayer`). Title
+  and artist run round the grooves (`CurvedText`, Skia RSXform per glyph) in **Barlow Condensed**
+  (OFL, `resources/fonts` with its licence), shrinking to 85% and then scrolling as a marquee when too
+  long. A missing glyph (Japanese...) falls back to a system font for that line.
+- A wash of the cover's hues (`StagePalette`, made vivid by `vivid()`, theme primary for grey covers)
+  sweeps round the vinyl. The rim is the exact progress.
+- A small chrome **tonearm** (`Tonearm`) pivots on the rim at lower right; its needle moves inward
+  with progress, and it swings off on hover. An earlier big arm with its pivot in the window corner
+  was rejected as too large and cheap-looking.
+- Hover darkens only the grooves; the cover stays visible and play/pause is **smoked glass on the
+  cover** (`Modifier.glass`). Rejected: a solid accent button (covers the art), a glossy 3D button
+  (looked cheap), and grouping the controls in a capsule.
+
 ## Tray panel and quitting
 
 The right-click tray panel (`ui/components/TrayPanel.kt`, its window in `Main.kt`) lagged and Quit
@@ -1224,6 +1372,10 @@ one song where the list should carry on, which is the follow-up report on #11.
   old default rather than a choice. Do not read the old key back.
 
 `AutoplayTest` pins the queue rules offline with a stubbed radio (`DesktopPlayer.radioFor`).
+**Shuffle only mixes what is still to play** (issue #33): songs before the current one stay put
+and the index does not move, so played songs never come back into Up Next. The queue panel lists
+Up Next (after the current song) and Played (before it) separately; played songs stay in the queue
+so Previous reaches them. `QueueOrderTest` pins the shuffle.
 `AutoplaySmokeTest` runs the real player against YouTube without VLC, which it tolerates.
 
 ## Smart Shuffle
@@ -1422,6 +1574,12 @@ the Command Palette has "Show phone remote QR" and "Copy OBS overlay URL".
     browsers cannot read it cross-site (no CORS headers, Origin and `Sec-Fetch-Site` checks), and
     DNS rebinding is stopped by the Host check. A second streaming PC can add `#t=<token>`.
   - **CONTROL needs the token and the remote switched on**, even from loopback.
+- **Library for remotes** (`/api/library`, `/api/playlist?id=`, CONTROL): the playlists with
+  Liked songs (`LM`, read from the database like Library's Liked tab) first; Episodes for Later and
+  Sounds from Shorts are left out. A playlist with a `browseId` is paged from YouTube like
+  PlaylistScreen (signed-out paging for voting playlists, issue #20), a local one comes from the
+  database. Songs are cached 5 minutes, so `POST /api/play {"playlist": id, "index": n}` starts
+  that list as the queue (`playQueue`) without refetching it. Built for a Car Thing controller.
 - **Checks on every request** (`LinkSecurity`, all unit tested): Host must be a loopback name, or one
   of this PC's addresses/hostnames while the remote is on, with our port (DNS rebinding); Origin, when
   present, must be the same origin; `Sec-Fetch-Site` must be `none` or `same-origin`; POST bodies must
@@ -1536,6 +1694,22 @@ rows under Settings > Backup & Restore (`MoveInSettingsRows`), and two command p
   compared by character bigrams. Above 0.72 is saved as is, 0.45 to 0.72 is highlighted with its
   alternatives, below is "not found". Songs are searched first; videos only when no song scores
   well. `TrackMatcherTest` is the table of awkward cases; add to it before retuning.
+- **A failed search is never "not found"** (`MatchQuality.UNCHECKED`, `PatientSearch`). YouTube answers
+  a burst of searches with 403 or 429; before 2026-12-22 that was swallowed and showed as "not found", so
+  the same playlist matched differently from one import to the next. Now all workers pause together (15 s,
+  then 45 s), and if it still refuses the rest are marked "Not checked" with a button that searches only
+  those again. Do not loop live match tests: a few hundred searches get the whole connection blocked.
+- Apple playlists people share themselves (`pl.u-`) have no ld+json: name from the `apple:title` meta tag,
+  total from the track list footer. Artists come from `subtitleLinks`, one per artist; splitting the joined
+  string broke "Tyler, The Creator". Spotify separates artists with a comma and a no-break space.
+- **"Also create it on YouTube" is on by default since 2.27.3** (the user decided, after an import
+  stayed Lyrenne-only unnoticed). Songs still go up one at a time. When YouTube refuses to create it,
+  the result screen says why in plain words (`YouTubeWrites.refusalMessage`: a fresh Google account
+  with no YouTube channel is the usual cause) and the playlist is kept in Lyrenne.
+- **Put on YouTube**: a Lyrenne-only playlist (`LP` id) shows a card with that button
+  (`PutOnYouTubeCard`, `YouTubeWrites.pushLocalPlaylist`). It creates the playlist, adds the songs in
+  order 150 ms apart, then swaps the local copy to the YouTube id; until YouTube has it, nothing local
+  changes.
 - Matching runs three searches at once and fills rows as they finish. Saving writes the local
   playlist in one transaction first; with "Also create it on YouTube" it then adds songs to the
   new YouTube playlist one at a time, in order, because concurrent adds land shuffled.
@@ -1764,9 +1938,14 @@ release job attaches every artifact of the run.
   is laid out by hand in JNA memory (`_NSConcreteGlobalBlock`, `BLOCK_IS_GLOBAL`, a JNA callback as
   its function). Its `CGSize` argument is two doubles, which both ABIs pass like two double
   arguments. `MacNowPlayingE2ETest` and the smoke test read all of it back.
-- **Updater**: never self-updates (`canSelfUpdate` is false; replacing the app in place would break
-  the signature) and never reaches the PowerShell path. The update card's button reads Download and
-  opens the release page.
+- **Updater** (since 2.27): swaps the whole `Lyrenne.app`, never files inside it, so the new
+  bundle keeps its own intact ad-hoc signature. The DMG for `os.arch` is downloaded, checked against
+  its `.sig` (CI signs DMGs in `macos.yml` on release runs), mounted with `hdiutil`, copied with
+  `ditto` to a hidden `.Lyrenne-update.app` beside the bundle and `codesign --verify`'d. On Restart a
+  detached `sh` script waits for the pid, renames the old bundle aside, moves the new one in (puts the
+  old back on failure) and `open`s it. Nothing downloaded by the JVM is quarantined, so Gatekeeper
+  stays quiet. Only from a writable bundle: a dev run, the mounted DMG (`/Volumes/`) and an App
+  Translocation copy get a hint instead (`UpdateRoute.decideMac`). `MacUpdateTest` runs the script.
 - **Not on macOS**: bundled ffmpeg (car export looks on PATH and in Homebrew's two prefixes), the
   Windows media identity, SleepGuard, MPRIS.
 - **`--smoke-play <files>`** (`SmokeTest.kt`): plays local files through libvlc with no window and
@@ -1823,6 +2002,9 @@ folder in `LYRENNE_VLC_DIR` (`DesktopPlayer.findBundledVlc`). Both are audio-onl
   libraries placed by linuxdeploy with rpaths. `AppRun` must not set `LD_LIBRARY_PATH`: sign-in spawns
   the user's browser, and it would load our libraries.
 - Flatpak: libVLC built from source as a module, AAC through libavcodec from the runtime's codecs-extra extension (since 25.08 the runtime carries full FFmpeg itself; apps no longer add ffmpeg-full).
+- The arm64 build needs the system's `libEGL.so.1` since Compose 1.13 (Skiko 0.156 links it there, not on
+  x86_64). The .deb and .rpm depend on it; the AppImage takes it from the desktop, like libGL, since a
+  bundled one would clash with the host's graphics driver.
 - Neither may carry VLC's `control/` (dbus) module: it would register a second MPRIS player.
 - The MPRIS session is named `Lyrenne` now (`org.mpris.MediaPlayer2.Lyrenne`, the name the Flatpak
   owns). mediasession-kt's default identity was `mediasessionkt`, which is what desktop widgets showed.
@@ -1846,7 +2028,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.22.0
+- **Current version**: v2.29.2 (streamed songs skip at once: the next stream is found ahead and recent ones are kept, issue #37). Before it v2.29.1 (Linux: the volume no longer answers its own echo, which kept 2.5 cores busy from launch until the first song played; system-default audio output leaves VLC's device alone, since ALSA cannot open `""` and went silent after a pause; `pause()` uses `setPause(true)`, because vlcj's `pause()` toggles. Found on a real Deck: an idle check of CPU and memory with a restored, unplayed queue belongs in every Linux test). Before it v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

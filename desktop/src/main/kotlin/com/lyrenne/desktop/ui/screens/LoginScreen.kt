@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -208,7 +210,7 @@ fun LoginScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(32.dp))
-                        OutlinedButton(onClick = {
+                        LyOutlinedButton(onClick = {
                             loginStep = LoginStep.PICK_METHOD
                         }) {
                             Text("Cancel")
@@ -289,8 +291,8 @@ fun LoginScreen(
                         )
                         Spacer(Modifier.height(24.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton(onClick = onBack) { Text("Cancel") }
-                            Button(onClick = {
+                            LyOutlinedButton(onClick = onBack) { Text("Cancel") }
+                            LyButton(onClick = {
                                 error = null
                                 loginStep = LoginStep.PICK_METHOD
                             }) {

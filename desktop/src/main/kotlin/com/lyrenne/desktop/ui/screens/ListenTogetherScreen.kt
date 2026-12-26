@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -138,7 +140,7 @@ fun ListenTogetherScreen(
                 )
             },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         if (username.isNotBlank()) {
                             ListenTogetherManager.createRoom(username.trim())
@@ -178,7 +180,7 @@ fun ListenTogetherScreen(
                 }
             },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         if (username.isNotBlank() && roomCode.isNotBlank()) {
                             ListenTogetherManager.joinRoom(roomCode.trim(), username.trim())
@@ -233,7 +235,7 @@ private fun NoRoomView(
         Spacer(Modifier.height(32.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
+            LyButton(
                 onClick = onCreateClick,
                 modifier = Modifier.width(160.dp)
             ) {
@@ -242,7 +244,7 @@ private fun NoRoomView(
                 Text("Create Room")
             }
 
-            OutlinedButton(
+            LyOutlinedButton(
                 onClick = onJoinClick,
                 modifier = Modifier.width(160.dp)
             ) {
@@ -458,7 +460,7 @@ private fun RoomView(
                         Text("Make ${targetUser.username} the new host? You will become a regular listener.")
                     },
                     confirmButton = {
-                        Button(onClick = {
+                        LyButton(onClick = {
                             ListenTogetherManager.transferHost(targetUser.userId)
                             showTransferConfirm = null
                         }) { Text("Transfer") }
@@ -472,7 +474,7 @@ private fun RoomView(
             // Sync button (guests only)
             if (role != RoomRole.HOST) {
                 Spacer(Modifier.height(8.dp))
-                Button(
+                LyButton(
                     onClick = { ListenTogetherManager.requestSync() },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -484,7 +486,7 @@ private fun RoomView(
 
             // Leave button
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            LyOutlinedButton(
                 onClick = onLeave,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -517,12 +519,12 @@ private fun RoomView(
                                     modifier = Modifier.padding(top = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Button(
+                                    LyButton(
                                         onClick = { ListenTogetherManager.approveJoin(request.userId) },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                     ) { Text("Accept") }
-                                    OutlinedButton(
+                                    LyOutlinedButton(
                                         onClick = { ListenTogetherManager.rejectJoin(request.userId) },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -558,12 +560,12 @@ private fun RoomView(
                                     modifier = Modifier.padding(top = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Button(
+                                    LyButton(
                                         onClick = { ListenTogetherManager.approveSuggestion(suggestion.suggestionId) },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                     ) { Text("Add") }
-                                    OutlinedButton(
+                                    LyOutlinedButton(
                                         onClick = { ListenTogetherManager.rejectSuggestion(suggestion.suggestionId) },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)

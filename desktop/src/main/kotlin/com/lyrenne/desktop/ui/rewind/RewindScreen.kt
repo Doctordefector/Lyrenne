@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.rewind
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -232,7 +234,7 @@ private fun EmptyRewind(period: RewindPeriod, modifier: Modifier) {
             )
             if (period.kind != RewindPeriod.Kind.ALL_TIME) {
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { RewindMode.open(RewindPeriod.allTime()) }) { Text("Try all time") }
+                LyOutlinedButton(onClick = { RewindMode.open(RewindPeriod.allTime()) }) { Text("Try all time") }
             }
         }
     }
@@ -336,7 +338,7 @@ private fun Actions(
     }
     val buttons: @Composable () -> Unit = {
         Box {
-            FilledTonalButton(onClick = { saveMenu = true }) {
+            LyOutlinedButton(onClick = { saveMenu = true }) {
                 Icon(Icons.Default.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Save card as image")
             }
             DropdownMenu(saveMenu, onDismissRequest = { saveMenu = false }) {
@@ -344,7 +346,7 @@ private fun Actions(
                 DropdownMenuItem(text = { Text("Square, 1080 × 1080") }, onClick = { save(RewindExport.Format.SQUARE) })
             }
         }
-        Button(
+        LyButton(
             onClick = {
                 val queue = RewindRepository.queueOf(report)
                 scope.launch {

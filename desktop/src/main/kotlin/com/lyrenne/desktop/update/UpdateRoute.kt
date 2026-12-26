@@ -18,6 +18,26 @@ internal data class UpdateRoute(val canSelfUpdate: Boolean, val hint: String) {
         const val FLATPAK_HINT = "Update with: flatpak update, or your software center"
         const val APPIMAGE_HINT = "Download the new AppImage from the release page"
         const val PACKAGE_HINT = "Update it with your package manager"
+        const val MAC_DEV_HINT = "Download the new DMG from the release page"
+        const val MAC_DMG_HINT = "Lyrenne is running from the disk image. Drag it into Applications, open it from there, and updates install themselves"
+        const val MAC_TRANSLOCATED_HINT = "macOS is running Lyrenne from a temporary copy. Move it into Applications, open it from there, and updates install themselves"
+        const val MAC_READ_ONLY_HINT = "Lyrenne's folder can't be written, so download the new DMG from the release page"
+
+        /**
+         * macOS: the updater swaps the whole Lyrenne.app for the one in the new DMG, so the new
+         * bundle carries its own intact signature. That needs a real, writable bundle: not a dev
+         * run, not the mounted DMG, and not an App Translocation copy (a quarantined app opened
+         * from Downloads runs from a random read-only path until it is moved).
+         *
+         * @param bundlePath the .app this JVM runs from, or null when it is not in one.
+         */
+        fun decideMac(bundlePath: String?, writable: Boolean): UpdateRoute = when {
+            bundlePath == null -> UpdateRoute(false, MAC_DEV_HINT)
+            bundlePath.startsWith("/Volumes/") -> UpdateRoute(false, MAC_DMG_HINT)
+            "/AppTranslocation/" in bundlePath -> UpdateRoute(false, MAC_TRANSLOCATED_HINT)
+            !writable -> UpdateRoute(false, MAC_READ_ONLY_HINT)
+            else -> UpdateRoute(true, "")
+        }
 
         /**
          * @param linuxPackage "deb" or "rpm" when the lyrenne package owns this copy in /opt.

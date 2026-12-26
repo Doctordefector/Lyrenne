@@ -7,6 +7,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
+import com.lyrenne.desktop.download.DownloadManager
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDateTime
@@ -40,6 +41,10 @@ object DatabaseHelper {
         }
 
         database = LyrenneDatabase(driver)
+        if (!fresh) queries.transaction {
+            queries.removeSeparatorCredits()
+            queries.removeSeparatorArtists()
+        }
     }
 
     private fun migrateIfNeeded(driver: JdbcSqliteDriver) {
@@ -388,6 +393,7 @@ object DatabaseHelper {
     /** A song's artist credit: creates the row if missing, never touches an existing one. */
     fun insertArtistIfMissing(id: String, name: String) {
         queries.insertArtistIfMissing(id, name, LocalDateTime.now().toString())
+        queries.restoreCutArtistName(name = name, id = id)
     }
 
     fun updateArtistBookmarked(id: String, bookmarked: Boolean) {
@@ -472,6 +478,10 @@ object DatabaseHelper {
         queries.deletePlaylist(id)
     }
 
+    fun clearPlaylistSongs(id: String) {
+        queries.clearPlaylistSongs(id)
+    }
+
     /** Create a local (non-YouTube) playlist. Returns the new playlist id. */
     fun createLocalPlaylist(name: String): String {
         val id = "LP" + System.currentTimeMillis()
@@ -481,6 +491,12 @@ object DatabaseHelper {
 
     fun renamePlaylist(id: String, newName: String) {
         queries.renamePlaylist(newName, id)
+    }
+
+    fun getPlaylistThumbnail(id: String): String? = queries.getPlaylistById(id).executeAsOneOrNull()?.thumbnailUrl
+
+    fun setPlaylistThumbnail(id: String, thumbnailUrl: String?) {
+        queries.setPlaylistThumbnail(thumbnailUrl, id)
     }
 
     fun movePlaylistSong(playlistId: String, songId: String, newPosition: Int) {
@@ -495,11 +511,18 @@ object DatabaseHelper {
             ?: "Unknown Artist"
     }
 
-    /** Get all song→artist name mappings at once (for efficient library display) */
+    /**
+     * Get all song→artist name mappings at once (for efficient library display). A download of a song
+     * that was never in the library has no artist rows; its file name still says who it is by.
+     */
     fun getAllSongArtistNames(): Map<String, String> {
-        return queries.getAllSongArtistNames { songId, artistNames ->
+        val known = queries.getAllSongArtistNames { songId, artistNames ->
             songId to artistNames
         }.executeAsList().toMap()
+        val fromFiles = getDownloadedSongsOnce().filter { it.id !in known }.mapNotNull { song ->
+            song.localPath?.let { DownloadManager.artistFromFile(File(it), song.title) }?.let { song.id to it }
+        }
+        return known + fromFiles
     }
 
     // ============ Search ============

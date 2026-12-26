@@ -29,18 +29,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
 
       # -Pci skips the *SmokeTest classes (real YouTube / OS APIs). LYRENNE_MAC_E2E runs
       # MacBrowserE2ETest against the runner's own Firefox and Chrome.
+      # A release on the Intel runner (GitHub's slowest, 14 of a release's 15 minutes) only builds:
+      # the same commit's tests already ran on both Macs when it was pushed to main.
       - name: Test and build the app
+        if: ${{ !(inputs.release && matrix.arch == 'x64') }}
         env:
           LYRENNE_MAC_E2E: "1"
         run: ./gradlew -Pci :desktop:test :desktop:createDistributable
 
+      - name: Build the app (release, Intel)
+        if: ${{ inputs.release && matrix.arch == 'x64' }}
+        run: ./gradlew -Pci :desktop:createDistributable
+
       - name: Browser sign-in and Now Playing tests ran, not skipped
+        if: ${{ !(inputs.release && matrix.arch == 'x64') }}
         run: |
           R=desktop/build/test-results/test/TEST-com.lyrenne.desktop.auth.MacBrowserE2ETest.xml
           # skipped="1" is the Chrome check on a runner whose Chrome stored no cookies (see MacBrowserE2ETest)
@@ -57,10 +65,25 @@ jobs:
       - name: Smoke test the DMG
         run: bash packaging/macos/smoke.sh dist/*.dmg
 
+      # The in-app updater on macOS downloads this DMG and swaps Lyrenne.app, so it needs a .sig
+      # like the ZIP. Release runs only; the caller passes the secret with secrets: inherit.
+      - name: Sign DMG
+        if: inputs.release
+        env:
+          KEY: ${{ secrets.LYRENNE_SIGNING_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" > "$RUNNER_TEMP/update-signing.key"
+            for f in dist/*.dmg; do
+              ./gradlew :desktop:signPortableZip "-PsignZip=$PWD/$f" "-PupdateSigningKey=$RUNNER_TEMP/update-signing.key"
+            done
+            rm "$RUNNER_TEMP/update-signing.key"
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: dist/*.dmg*
 
       # Logs and a screenshot of the running app, for looking at a Mac build without a Mac.
       # Not in release runs. release.yml only attaches release-* artifacts, but the logs are noise there.

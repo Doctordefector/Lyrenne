@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.movein
 
+import kotlinx.coroutines.CancellationException
 import java.text.Normalizer
 import kotlin.math.abs
 
@@ -20,7 +21,11 @@ data class Candidate(
 
 data class ScoredCandidate(val candidate: Candidate, val score: Double)
 
-enum class MatchQuality { GOOD, UNSURE, NONE }
+enum class MatchQuality {
+    GOOD, UNSURE, NONE,
+    /** The search itself failed, so nothing is known about the song. Never shown as "not found". */
+    UNCHECKED,
+}
 
 data class TrackMatch(
     val source: SourceTrack,
@@ -268,7 +273,16 @@ object TrackMatcher {
         val q = query(source)
         var ranked = rank(source, search(q, false).take(8))
         if ((ranked.firstOrNull()?.score ?: 0.0) < GOOD) {
-            ranked = rank(source, ranked.map { it.candidate } + search(q, true).take(6))
+            val videos = try {
+                search(q, true).take(6)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A usable song is worth keeping; without one, "not found" would be a guess
+                if ((ranked.firstOrNull()?.score ?: 0.0) < UNSURE) throw e
+                emptyList()
+            }
+            ranked = rank(source, ranked.map { it.candidate } + videos)
         }
         val best = ranked.firstOrNull()
         val quality = quality(best?.score ?: 0.0)

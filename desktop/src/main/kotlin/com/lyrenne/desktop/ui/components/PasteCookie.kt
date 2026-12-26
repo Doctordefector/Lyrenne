@@ -50,7 +50,7 @@ fun PasteCookieSection(onResult: (CookieExtractResult) -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
+            LyButton(
                 enabled = text.isNotBlank(),
                 onClick = {
                     when (val result = BrowserCookieExtractor.cookiesFromHeader(text)) {

@@ -97,6 +97,20 @@ class QueueOrderTest {
         assertEquals(queue.map { it.id }, original.map { it.id })
     }
 
+    /** Shuffle leaves played songs where they were and only mixes what is still to come (issue #33). */
+    @Test
+    fun `shuffle keeps played songs out of what is still to come`() {
+        val player = DesktopPlayer()
+        player.setQueue((1..10).map { song(it) }, current = 3)
+
+        player.toggleShuffle()
+
+        val state = player.state.value
+        assertEquals(listOf("id1", "id2", "id3", "id4"), state.queue.take(4).map { it.id })
+        assertEquals(3, state.currentIndex)
+        assertEquals((5..10).map { "id$it" }.toSet(), state.queue.drop(4).map { it.id }.toSet())
+    }
+
     /** Turning shuffle off must never hand back a shorter queue than it was given. */
     @Test
     fun `unshuffle keeps every song even with no captured order`() {

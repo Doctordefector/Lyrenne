@@ -123,6 +123,16 @@ object DownloadManager {
         return candidate
     }
 
+    /** The artist in a name [getDownloadPath] made, or null when the file is not named for [title]. */
+    internal fun artistFromFile(file: File, title: String): String? {
+        val name = file.nameWithoutExtension
+        val ending = " - ${sanitizeFilename(title)}"
+        return listOf(name, name.replace(Regex(" \\(\\d+\\)$"), ""))
+            .firstOrNull { it.endsWith(ending) }
+            ?.removeSuffix(ending)?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "Unknown Artist" }
+    }
+
     /** Legacy path lookup by songId: DB localPath first, then the old songId.m4a format. */
     fun getDownloadPathById(songId: String): File? {
         val dbPath: String? = DatabaseHelper.getSongLocalPath(songId)
@@ -268,6 +278,35 @@ object DownloadManager {
 
         _downloadQueue.update { queue -> queue.filter { it.id != songId } }
         _activeDownloads.update { downloads -> downloads - songId }
+    }
+
+    /**
+     * Stop these songs' downloads (an album's or playlist's stop button); the rest of the queue
+     * carries on. One flow update and one transaction for the lot, however long the list.
+     */
+    fun cancelDownloads(songIds: Collection<String>) {
+        val ids = songIds.toSet()
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            downloadJobs.remove(id)?.cancel()
+            subfolders.remove(id)
+        }
+        _downloadQueue.update { queue -> queue.filter { it.id !in ids } }
+        _activeDownloads.update { downloads -> downloads - ids }
+        scope.launch { DatabaseHelper.transaction { ids.forEach { DatabaseHelper.removeFromDownloadQueue(it) } } }
+    }
+
+    /** Requeue those of [songIds] parked as ERROR. */
+    fun retryDownloads(songIds: Collection<String>) {
+        val failed = _activeDownloads.value
+        songIds.filter { failed[it]?.status == DownloadStatus.ERROR }.forEach { retryDownload(it) }
+    }
+
+    /** Delete these songs' files (an album's or playlist's "remove downloads"), off the caller's thread. */
+    fun deleteDownloads(songIds: Collection<String>) {
+        val ids = songIds.toList()
+        if (ids.isEmpty()) return
+        scope.launch { DatabaseHelper.transaction { ids.forEach { deleteDownload(it) } } }
     }
 
     /**
@@ -499,56 +538,82 @@ object DownloadManager {
     // ponytail: upstream's client chooser, same as DesktopPlayer
     private val fallbackStrategy = ContentAwareFallbackStrategy()
 
-    internal suspend fun getStreamInfo(videoId: String): StreamInfo? {
-        var unchecked: StreamInfo? = null
-        // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
-        // clients, and it is the one of those the default chain lacks (issue #22)
-        for (client in fallbackStrategy.resolveClients(ContentHints()) + YouTubeClient.WEB_CREATOR) {
-            if (client.requirePoToken) continue
-            if (client.loginRequired && YouTube.cookie == null) continue
-            try {
-                val signatureTimestamp = if (client.useSignatureTimestamp) {
-                    withContext(Dispatchers.IO) { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
-                } else null
-                val result = YouTube.player(
-                    videoId,
-                    client = client,
-                    signatureTimestamp = signatureTimestamp
-                )
-                val playability = result.getOrNull()?.playabilityStatus
-                if (playability?.status != "OK") {
-                    Timber.i("Download $videoId: ${client.clientName} says ${playability?.status ?: result.exceptionOrNull()?.message} ${playability?.reason.orEmpty()}")
-                    continue
-                }
-                val format = result.getOrNull()?.streamingData?.adaptiveFormats
-                    ?.filter { it.isAudio }
-                    ?.maxByOrNull { it.bitrate }
+    /** Tests only: act as if YouTube refused the signed-in session, to exercise the signed-out pass. */
+    @Volatile internal var refuseSignedInForTest = false
 
-                val baseUrl = format?.let {
-                    withContext(Dispatchers.IO) { NewPipeUtils.getStreamUrl(it, videoId).getOrNull() }
+    internal suspend fun getStreamInfo(videoId: String): StreamInfo? {
+        // Signed out, nothing else sets the visitor ID most clients now insist on
+        com.lyrenne.desktop.auth.AuthManager.ensureVisitorData()
+
+        // innertubex first; the old client chain below only when it has nothing
+        com.lyrenne.desktop.playback.StreamExtraction.find(
+            videoId, com.metrolist.innertubex.extraction.AudioQuality.HIGH, signedOutOnly = refuseSignedInForTest
+        )?.let { return StreamInfo(rangedUrl(it.url, 0, it.contentLength), it.contentLength, it.url) }
+        var unchecked: StreamInfo? = null
+
+        // One pass over the clients: a StreamInfo that passed its check, else null.
+        suspend fun pass(anonymous: Boolean, anonVisitor: String?): StreamInfo? {
+            val tag = if (anonymous) " (signed out)" else ""
+            // WEB_CREATOR last: songs uploaded to your own library play only through signed-in web
+            // clients, and it is the one of those the default chain lacks (issue #22)
+            for (client in fallbackStrategy.resolveClients(ContentHints()) + YouTubeClient.WEB_CREATOR) {
+                if (client.requirePoToken) continue
+                if (client.loginRequired && (anonymous || YouTube.cookie == null)) continue
+                try {
+                    val signatureTimestamp = if (client.useSignatureTimestamp) {
+                        withContext(Dispatchers.IO) { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
+                    } else null
+                    val result = YouTube.player(
+                        videoId,
+                        client = client,
+                        signatureTimestamp = signatureTimestamp,
+                        anonymous = anonymous,
+                        anonymousVisitorData = anonVisitor,
+                    )
+                    val playability = result.getOrNull()?.playabilityStatus
+                    if (playability?.status != "OK") {
+                        Timber.i("Download $videoId: ${client.clientName}$tag says ${playability?.status ?: result.exceptionOrNull()?.message} ${playability?.reason.orEmpty()}")
+                        continue
+                    }
+                    val format = result.getOrNull()?.streamingData?.adaptiveFormats
+                        ?.filter { it.isAudio }
+                        ?.maxByOrNull { it.bitrate }
+
+                    val baseUrl = format?.let {
+                        withContext(Dispatchers.IO) { NewPipeUtils.getStreamUrl(it, videoId).getOrNull() }
+                    }
+                    if (baseUrl.isNullOrEmpty()) {
+                        Timber.i("Download $videoId: ${client.clientName}$tag gave no audio URL")
+                        continue
+                    }
+                    val contentLength = format?.contentLength ?: 0L
+                    val info = StreamInfo(
+                        url = rangedUrl(baseUrl, 0, contentLength),
+                        contentLength = contentLength,
+                        baseUrl = baseUrl
+                    )
+                    val code = withContext(Dispatchers.IO) { streamStatus(baseUrl) }
+                    if (code in 200..299) {
+                        Timber.i("Download $videoId via ${client.clientName}$tag: itag=${format?.itag} ${format?.mimeType} ${format?.bitrate?.div(1000)} kbps, contentLength=$contentLength")
+                        return info
+                    }
+                    Timber.i("Download $videoId: ${client.clientName}$tag stream refused, HTTP ${code ?: "unreachable"}")
+                    if (unchecked == null) unchecked = info
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e // cancellation must propagate, not be treated as a failure
+                } catch (e: Exception) {
+                    Timber.i("Download $videoId: ${client.clientName}$tag failed: ${e.message}")
                 }
-                if (baseUrl.isNullOrEmpty()) {
-                    Timber.i("Download $videoId: ${client.clientName} gave no audio URL")
-                    continue
-                }
-                val contentLength = format?.contentLength ?: 0L
-                val info = StreamInfo(
-                    url = rangedUrl(baseUrl, 0, contentLength),
-                    contentLength = contentLength,
-                    baseUrl = baseUrl
-                )
-                val code = withContext(Dispatchers.IO) { streamStatus(baseUrl) }
-                if (code in 200..299) {
-                    Timber.i("Download $videoId via ${client.clientName}: contentLength=$contentLength")
-                    return info
-                }
-                Timber.i("Download $videoId: ${client.clientName} stream refused, HTTP ${code ?: "unreachable"}")
-                if (unchecked == null) unchecked = info
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e // cancellation must propagate, not be treated as a failure
-            } catch (e: Exception) {
-                Timber.i("Download $videoId: ${client.clientName} failed: ${e.message}")
-                continue
+            }
+            return null
+        }
+
+        if (!refuseSignedInForTest) pass(anonymous = false, anonVisitor = null)?.let { return it }
+        // Signed in and every client refused: ask once more signed out, as the player does.
+        if (YouTube.cookie != null) {
+            com.lyrenne.desktop.auth.AuthManager.anonymousVisitorData()?.let { visitor ->
+                Timber.w("Download $videoId: every client refused while signed in, trying signed out")
+                pass(anonymous = true, anonVisitor = visitor)?.let { return it }
             }
         }
         // Nothing passed the check: use the first URL anyway, so a check that misfires (a proxy
@@ -560,13 +625,20 @@ object DownloadManager {
     private val probeClient = httpClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
     /**
-     * HTTP status for the first byte of a stream URL, or null if it could not be reached. A player
-     * response can be OK while its URL is refused (issue #17: every song 403'd in VLC), so both
-     * resolvers check a URL before using it and move on to the next client when it fails.
+     * HTTP status for a stream URL, or null if it could not be reached. A player response can be
+     * OK while its URL is refused (issue #17: every song 403'd in VLC), so both resolvers check a
+     * URL before using it and move on to the next client when it fails.
+     *
+     * The check asks from byte 0 to the end, the way VLC opens a stream, and reads only the status
+     * line. A one-byte request is not enough: since 2026-12 some clients' URLs serve the first
+     * 512 KB and 403 anything longer, so `bytes=0-0` passed URLs the player was then refused (the
+     * Android app hit this first, 7928950b2).
      */
     internal fun streamStatus(url: String): Int? = try {
-        probeClient.newCall(Request.Builder().url(url).header("Range", "bytes=0-0").build())
-            .execute().use { it.code }
+        val call = probeClient.newCall(Request.Builder().url(url).header("Range", "bytes=0-").build())
+        // Cancelled once the status is in: closing an unread open-ended body would otherwise
+        // have OkHttp read on for up to 100 ms to keep the connection, megabytes of audio
+        call.execute().use { response -> response.code.also { call.cancel() } }
     } catch (e: Exception) {
         null
     }

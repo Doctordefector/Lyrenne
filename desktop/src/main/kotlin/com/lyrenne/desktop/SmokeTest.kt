@@ -41,6 +41,7 @@ object SmokeTest {
         val initMs = (System.nanoTime() - started) / 1_000_000
         if (!player.state.value.vlcAvailable) fail("libvlc did not load: ${player.state.value.error}")
         val from = player.bundledVlcPath
+        report("SMOKE java: ${System.getProperty("java.vendor")} ${System.getProperty("java.runtime.version")}")
         report("SMOKE vlc loaded in $initMs ms from ${from ?: "the system"}")
         if (requireBundled && from == null) fail("libvlc did not come from the app bundle")
 

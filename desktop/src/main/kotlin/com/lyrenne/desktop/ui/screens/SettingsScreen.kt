@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -82,7 +84,7 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         AuthManager.logout()
                         showLogoutDialog = false
@@ -110,7 +112,7 @@ fun SettingsScreen(
             title = { Text("Clear Cache") },
             text = { Text("This will delete ${formatBytes(cacheSize)} of cached data. Downloaded songs will not be affected.") },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         scope.launch {
                             PreferencesManager.clearCache()
@@ -142,6 +144,9 @@ fun SettingsScreen(
      * it, which is what this does. The guard bounds that walk in case the key is ever removed.
      */
     suspend fun scrollToKey(target: String) {
+        // The walk only goes down, so a section above the one in view was never found and the
+        // walk ran off the bottom (issue #27). Start from the top unless the target is in view.
+        if (listState.layoutInfo.visibleItemsInfo.none { it.key == target }) listState.scrollToItem(0)
         var guard = 0
         while (guard++ < 80) {
             val visible = listState.layoutInfo.visibleItemsInfo
@@ -242,7 +247,9 @@ fun SettingsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxHeight().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                // While filtering most items draw nothing, and a fixed gap between each of them
+                // added up to screens of empty space (issue #32). Matches pad themselves instead.
+                verticalArrangement = if (filter.isBlank()) Arrangement.spacedBy(8.dp) else Arrangement.Top
             ) {
 
                 item(key = "group:Account") {
@@ -250,7 +257,7 @@ fun SettingsScreen(
                 }
 
 
-                item {
+                if (filter.isBlank()) item {
                     if (authState.isLoggedIn && authState.accountInfo != null) {
                         // Logged in - show account card
                         Card(
@@ -371,7 +378,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (filter.isBlank()) item {
                     AccountSwitcher(onAddAccount = onLoginClick)
                 }
 
@@ -385,7 +392,8 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = Icons.Default.HighQuality,
                         title = "Audio Quality",
-                        subtitle = preferences.audioQuality.displayName,
+                        subtitle = preferences.audioQuality.displayName +
+                            " · downloads always take the best stream YouTube offers",
                         onClick = { expanded = true }
                     ) {
                         DropdownMenu(
@@ -761,20 +769,11 @@ fun SettingsScreen(
                         title = "Theme",
                         subtitle = "Follow the system, or always light or dark",
                         trailing = {
-                            SingleChoiceSegmentedButtonRow {
-                                listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
-                                    .forEachIndexed { index, (mode, label) ->
-                                        SegmentedButton(
-                                            selected = preferences.themeMode == mode,
-                                            onClick = { PreferencesManager.setThemeMode(mode) },
-                                            shape = SegmentedButtonDefaults.itemShape(index, 3),
-                                            colors = SegmentedButtonDefaults.colors(
-                                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        ) { Text(label) }
-                                    }
-                            }
+                            com.lyrenne.desktop.ui.components.LySegmented(
+                                listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK), preferences.themeMode,
+                                label = { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; else -> "Dark" } },
+                                onSelect = { PreferencesManager.setThemeMode(it) }
+                            )
                         }
                     )
                 }
@@ -928,11 +927,11 @@ fun SettingsScreen(
                                 Spacer(Modifier.height(4.dp))
                             }
 
-                            Button(
+                            LyButton(
                                 onClick = {
                                     if (apiKey.isBlank() || secret.isBlank() || username.isBlank() || password.isBlank()) {
                                         loginStatus = "Error: All fields are required"
-                                        return@Button
+                                        return@LyButton
                                     }
                                     isLoggingIn = true
                                     loginStatus = null
@@ -1015,6 +1014,20 @@ fun SettingsScreen(
                             Switch(
                                 checked = preferences.minimizeToTray,
                                 onCheckedChange = { PreferencesManager.setMinimizeToTray(it) }
+                            )
+                        }
+                    )
+                }
+
+                item {
+                    SettingsItem(
+                        icon = Icons.Default.Minimize,
+                        title = "Start Minimized",
+                        subtitle = "Open in the taskbar instead of showing the window",
+                        trailing = {
+                            Switch(
+                                checked = preferences.startMinimized,
+                                onCheckedChange = { PreferencesManager.setStartMinimized(it) }
                             )
                         }
                     )
@@ -1339,7 +1352,7 @@ fun SettingsScreen(
                                     Spacer(Modifier.height(12.dp))
                                     Row {
                                         if (AutoUpdater.canSelfUpdate) {
-                                            Button(onClick = { AutoUpdater.downloadAndInstall() }) {
+                                            LyButton(onClick = { AutoUpdater.downloadAndInstall() }) {
                                                 Text("Download & Install")
                                             }
                                             Spacer(Modifier.width(8.dp))
@@ -1398,7 +1411,7 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Button(onClick = { AutoUpdater.applyUpdate() }) {
+                                    LyButton(onClick = { AutoUpdater.applyUpdate() }) {
                                         Text("Restart & Update")
                                     }
                                 }
@@ -1429,7 +1442,7 @@ fun SettingsScreen(
                             onDismissRequest = { showEasterEgg = false },
                             text = {
                                 Text(
-                                    "Linus notice me",
+                                    "Citizenship <3",
                                     style = MaterialTheme.typography.titleMedium,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
@@ -1448,6 +1461,37 @@ fun SettingsScreen(
                             if (clickCount >= 3) {
                                 clickCount = 0
                                 showEasterEgg = true
+                            }
+                        }
+                    )
+                }
+
+                item {
+                    // The log, from inside the app: copy it into a message, or show the file.
+                    // Read when pressed, so it is this session's log as it stands now.
+                    var copied by remember { mutableStateOf(false) }
+                    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(2000); copied = false } }
+                    val logFile = com.lyrenne.desktop.currentLogFile
+                    SettingsItem(
+                        icon = Icons.Default.Description,
+                        title = "Log",
+                        subtitle = if (copied) "Copied. Paste it into a message to send it"
+                            else "What Lyrenne did this session, for sending when something goes wrong",
+                        trailing = {
+                            Row {
+                                TextButton(
+                                    enabled = logFile != null,
+                                    onClick = {
+                                        val text = runCatching { logFile!!.readText() }.getOrDefault("")
+                                        // A whole session can be long; the end is what explains a problem.
+                                        com.lyrenne.desktop.link.LyrenneLink.copyToClipboard(text.takeLast(200_000))
+                                        copied = true
+                                    }
+                                ) { Text("Copy") }
+                                TextButton(
+                                    enabled = logFile != null,
+                                    onClick = { logFile?.let { com.lyrenne.desktop.Platform.reveal(it) } }
+                                ) { Text(if (com.lyrenne.desktop.Platform.isMac) "Show in Finder" else "Show file") }
                             }
                         }
                     )
@@ -1546,17 +1590,14 @@ internal fun SettingsItem(
         !subtitle.contains(filter, ignoreCase = true)
     ) return
     ListItem(
+        modifier = Modifier.padding(vertical = if (filter.isBlank()) 0.dp else 4.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         leadingContent = {
             Icon(icon, contentDescription = null)
         },
-        trailingContent = trailing,
-        modifier = if (onClick != null) {
-            Modifier.clickable(onClick = onClick)
-        } else {
-            Modifier
-        }
+        trailingContent = trailing
     )
     content?.invoke()
 }
@@ -1629,7 +1670,7 @@ private fun ProxyConfigCard(
                     modifier = Modifier.weight(1f).suppressMediaKeys()
                 )
             }
-            Button(
+            LyButton(
                 onClick = {
                     PreferencesManager.setProxyConfig(
                         type = editType,

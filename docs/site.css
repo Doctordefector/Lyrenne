@@ -194,6 +194,33 @@ pre.cmd code { background: none; border: 0; padding: 0; white-space: pre; color:
     color: var(--accent);
 }
 
+/* ---------- Downloads ---------- */
+.downloads { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.dl-card:hover { transform: none; }
+.dl-card h3 { font-size: 1.45rem; }
+.dl-card.mine { grid-column: 1 / -1; border-color: rgba(143, 179, 232, .45); }
+.dl-card.mine h3 { font-size: 2rem; }
+.dl-buttons { display: flex; flex-wrap: wrap; gap: .6rem; margin: .5rem 0 1.1rem; }
+.dl {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: .6rem 1.4rem;
+    border: 1px solid var(--accent); border-radius: 999px; cursor: pointer;
+    background: var(--accent); color: #0b1220;
+    font-family: var(--font-display); font-weight: 600; font-size: 1rem;
+    transition: background-color .25s ease, color .25s ease;
+}
+.dl:hover { background: #a7c3ee; color: #0b1220; }
+.dl-alt { background: transparent; color: var(--accent); }
+.dl-alt:hover { background: rgba(143, 179, 232, .12); color: var(--heading); }
+.dl:focus-visible, .lux-frame:focus-visible { outline: 2px solid var(--heading); outline-offset: 3px; }
+.dl-card p strong { color: var(--text); font-weight: 600; }
+.dl-card p a { color: var(--accent); }
+.dl-card p a:hover { color: var(--heading); }
+.card .dl-more { margin-top: auto; padding-top: .9rem; font-size: .85rem; }
+.prose.dl-intro { margin-top: -1.6rem; margin-bottom: 2.2rem; }
+.prose.dl-all { margin-top: 2.2rem; font-size: .9rem; }
+.dl-iphone { margin: 0 auto 2rem; }
+.faq pre.cmd { margin-top: .9rem; }
+
 /* ---------- FAQ ---------- */
 .faq { max-width: 760px; margin: 0 auto; display: grid; gap: .6rem; }
 .faq details {
@@ -221,6 +248,11 @@ pre.cmd code { background: none; border: 0; padding: 0; white-space: pre; color:
     box-shadow: 0 40px 80px -40px rgba(0,0,0,.9);
 }
 .shot-frame img { display: block; width: 100%; height: auto; background: #111; }
+.shot-frame video { display: block; width: 100%; height: auto; background: #111; }
+.hero-clip { width: 100%; margin-top: 3rem; }
+.shot-note { margin-top: 1rem; font-size: .82rem; color: var(--faint); }
+.shot-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; max-width: 1100px; margin: 0 auto; }
+.shot-pair img { width: 100%; height: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 14px; border: 1px solid var(--line-strong); }
 .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; max-width: 760px; margin: 3rem auto 0; align-items: start; }
 .wide { max-width: 1000px; margin: 1.25rem auto 0; display: flex; flex-direction: column; gap: 1.25rem; }
 .shots img, .wide img {

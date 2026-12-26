@@ -9,6 +9,8 @@ import com.lyrenne.desktop.rewind.RewindCalculator
 import com.lyrenne.desktop.rewind.RewindPeriod
 import com.lyrenne.desktop.rewind.RewindPlay
 import com.lyrenne.desktop.rewind.RewindReport
+import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.EncodedImageFormat
@@ -43,7 +45,7 @@ object StageRewindFixtures {
         val c: Canvas = surface.canvas
         val p = palettes[seed % palettes.size]
         c.drawRect(Rect.makeWH(size.toFloat(), size.toFloat()), Paint().apply {
-            shader = Shader.makeLinearGradient(Point(0f, 0f), Point(size.toFloat(), size.toFloat()), p)
+            shader = Shader.makeLinearGradient(Point(0f, 0f), Point(size.toFloat(), size.toFloat()), Gradient(Gradient.Colors(p.map { Color4f(it) }.toTypedArray(), tileMode = org.jetbrains.skia.FilterTileMode.CLAMP)))
         })
         val rnd = java.util.Random(seed.toLong())
         repeat(4) {

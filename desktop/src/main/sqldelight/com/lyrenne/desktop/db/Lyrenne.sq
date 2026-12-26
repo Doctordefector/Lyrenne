@@ -257,6 +257,19 @@ VALUES (?, ?, ?, ?, ?, ?);
 insertArtistIfMissing:
 INSERT OR IGNORE INTO Artist(id, name, lastUpdateTime) VALUES (?, ?, ?);
 
+-- Until 2.29 "Earth, Wind & Fire" was stored as "Earth, Wind". Only a cut name is put right.
+restoreCutArtistName:
+UPDATE Artist SET name = :name
+WHERE id = :id AND (:name LIKE name || ' & %' OR :name LIKE name || ' and %');
+
+-- Until 2.29 the comma between two artists was stored as an artist of its own.
+removeSeparatorCredits:
+DELETE FROM SongArtistMap WHERE artistId IN
+    (SELECT id FROM Artist WHERE id LIKE 'unknown%' AND trim(name) IN (',', '&'));
+
+removeSeparatorArtists:
+DELETE FROM Artist WHERE id LIKE 'unknown%' AND trim(name) IN (',', '&');
+
 updateArtistBookmarked:
 UPDATE Artist SET bookmarkedAt = ? WHERE id = ?;
 
@@ -525,6 +538,9 @@ DELETE FROM RecognitionHistory;
 
 renamePlaylist:
 UPDATE Playlist SET name = ? WHERE id = ?;
+
+setPlaylistThumbnail:
+UPDATE Playlist SET thumbnailUrl = ? WHERE id = ?;
 
 movePlaylistSong:
 UPDATE PlaylistSongMap SET position = ? WHERE playlistId = ? AND songId = ?;

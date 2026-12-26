@@ -285,7 +285,7 @@ private fun HistoryTab(player: DesktopPlayer?) {
         Spacer(Modifier.height(8.dp))
 
         val dateFormat = remember { SimpleDateFormat("MMM d, yyyy  HH:mm", Locale.getDefault()) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(events.size) { index ->
                 val event = events[index]
                 ListItem(

@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -212,7 +214,7 @@ private fun ListenBrainzConnect() {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Button(
+        LyButton(
             onClick = { (c as? TokenCheck.Valid)?.let { PreferencesManager.setListenBrainz(token.trim(), it.userName) } },
             enabled = c is TokenCheck.Valid
         ) {

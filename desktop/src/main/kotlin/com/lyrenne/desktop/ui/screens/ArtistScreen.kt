@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.SkeletonRows
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
@@ -87,7 +89,7 @@ fun ArtistScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error ?: "", color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = {
+                        LyButton(onClick = {
                             scope.launch {
                                 isLoading = true
                                 error = null
@@ -102,7 +104,7 @@ fun ArtistScreen(
             artistPage != null -> {
                 val page = artistPage!!
 
-                LazyColumn(
+                com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)
                 ) {

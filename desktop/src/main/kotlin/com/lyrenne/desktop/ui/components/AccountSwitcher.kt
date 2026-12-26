@@ -72,7 +72,7 @@ fun AccountSwitcher(onAddAccount: () -> Unit) {
                             // Signing the same account in again replaces this entry.
                             TextButton(onClick = onAddAccount, enabled = switching == null) { Text("Sign in") }
                         } else {
-                            FilledTonalButton(
+                            LyOutlinedButton(
                                 onClick = {
                                     error = null
                                     switching = account.id
@@ -129,7 +129,7 @@ fun AccountSwitcher(onAddAccount: () -> Unit) {
                 )
             },
             confirmButton = {
-                Button(
+                LyButton(
                     onClick = {
                         scope.launch { AuthManager.removeSaved(account.id) }
                         removing = null

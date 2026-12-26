@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.stage
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -137,12 +139,12 @@ fun StageRewindSettings(filter: String = "") {
         "Stage",
         "Big art and karaoke lyrics over the whole window, for parties and second screens. $STAGE_SHORTCUT_LABEL opens it, F11 goes full screen.",
         Icons.Outlined.Fullscreen
-    ) { OutlinedButton(onClick = StageMode::open) { Text("Open Stage") } }
+    ) { LyOutlinedButton(onClick = StageMode::open) { Text("Open Stage") } }
     row(
         "Rewind",
         "A recap of what you played, from your history on this computer. Nothing leaves it.",
         Icons.Outlined.History
-    ) { OutlinedButton(onClick = { RewindMode.open() }) { Text("Open Rewind") } }
+    ) { LyOutlinedButton(onClick = { RewindMode.open() }) { Text("Open Rewind") } }
     row(
         "Tell me when a Rewind is ready",
         "Once in December for your year, and after a busy month. Shown once each, never again.",

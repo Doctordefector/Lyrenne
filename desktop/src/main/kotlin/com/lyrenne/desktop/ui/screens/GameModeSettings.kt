@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -162,7 +164,7 @@ fun LazyListScope.gameModeSettings(prefs: GameModePrefs) {
                     subtitle = "Follows the window you are playing in, or stays on one screen",
                     trailing = {
                         Box {
-                            OutlinedButton(onClick = { open = true }) {
+                            LyOutlinedButton(onClick = { open = true }) {
                                 Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Icon(Icons.Default.ArrowDropDown, null)
                             }
@@ -426,19 +428,5 @@ private fun CornerPicker(selected: OverlayCorner, onSelect: (OverlayCorner) -> U
 }
 
 @Composable
-private fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
-    SingleChoiceSegmentedButtonRow(modifier) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                icon = {}
-            ) { Text(label(option), maxLines = 1) }
-        }
-    }
-}
+private fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) =
+    com.lyrenne.desktop.ui.components.LySegmented(options, selected, label, onSelect, modifier)

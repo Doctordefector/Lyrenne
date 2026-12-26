@@ -378,6 +378,17 @@ private fun ColumnScope.PlaylistReview(s: PlaylistImportState, wide: Boolean) {
             style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
         )
         if (matching) TextButton(onClick = MoveInController::stopMatching) { Text("Stop and review") }
+        else if (s.uncheckedCount > 0) SecondaryAction(
+            "Check ${MoveInSummary.count(s.uncheckedCount, "song")} again", Icons.Default.Refresh, onClick = MoveInController::checkAgain
+        )
+    }
+    if (s.paused || (!matching && s.searchRefused && s.uncheckedCount > 0)) {
+        Spacer(Modifier.height(8.dp))
+        Banner(
+            Icons.Default.Info,
+            if (s.paused) "YouTube is getting too many searches. Waiting a moment, then carrying on."
+            else "YouTube stopped answering searches for now. The songs marked Not checked may well be there. Wait a few minutes, then check them again."
+        )
     }
     if (matching) {
         Spacer(Modifier.height(6.dp))
@@ -474,7 +485,7 @@ private fun MatchRow(index: Int, source: SourceTrack, match: TrackMatch?, wide: 
             AnimatedContent(
                 targetState = match,
                 transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith fadeOut() },
-                contentKey = { it?.chosen?.videoId to (it == null) }
+                contentKey = { it?.chosen?.videoId to it?.quality }
             ) { m ->
                 when {
                     m == null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(44.dp)) {
@@ -484,9 +495,10 @@ private fun MatchRow(index: Int, source: SourceTrack, match: TrackMatch?, wide: 
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     m.chosen == null -> Column(Modifier.heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
-                        Text("Not found", style = MaterialTheme.typography.bodyMedium, color = fg)
+                        val unchecked = m.quality == MatchQuality.UNCHECKED
+                        Text(if (unchecked) "Not checked" else "Not found", style = MaterialTheme.typography.bodyMedium, color = fg)
                         Text(
-                            if (wide) (if (m.options.isEmpty()) "Nothing close on YouTube Music" else "Pick one if it's right")
+                            if (wide) (if (unchecked) "The search didn't go through" else if (m.options.isEmpty()) "Nothing close on YouTube Music" else "Pick one if it's right")
                             else "${source.title} by ${source.artistLine}",
                             style = MaterialTheme.typography.bodySmall, color = fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
@@ -525,7 +537,7 @@ private fun CandidateLine(c: Candidate, fg: Color, fgDim: Color) {
 private fun QualityChip(m: TrackMatch) {
     val scheme = MaterialTheme.colorScheme
     val (label, bg, fg) = when {
-        m.chosen == null && m.quality == MatchQuality.NONE -> return
+        m.chosen == null && (m.quality == MatchQuality.NONE || m.quality == MatchQuality.UNCHECKED) -> return
         m.chosen == null -> Triple("Skipped", scheme.surface, scheme.onSurfaceVariant)
         m.chosen != m.options.firstOrNull()?.candidate -> Triple("Your pick", scheme.secondaryContainer, scheme.onSecondaryContainer)
         m.quality == MatchQuality.GOOD -> Triple("Match", scheme.primaryContainer, scheme.onPrimaryContainer)
@@ -582,17 +594,30 @@ private fun AlternativesMenu(index: Int, m: TrackMatch, tint: Color) {
 private fun PlaylistSaved(s: PlaylistImportState, onOpenPlaylist: ((String, Boolean) -> Unit)?) {
     Text("Saved \"${s.name.ifBlank { s.source?.name.orEmpty() }}\"", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
-    val skipped = s.matches.size - s.saved
+    val unchecked = s.uncheckedCount
+    val skipped = s.matches.size - s.saved - unchecked
     Text(
         buildString {
             append(MoveInSummary.count(s.saved, "song"))
             if (s.savedRemotely) append(", also on your YouTube account") else append(", in your Library")
             append(".")
             if (skipped > 0) append(" ${MoveInSummary.count(skipped, "song")} not found, left out.")
+            if (unchecked > 0) append(" ${MoveInSummary.count(unchecked, "song")} not checked, left out.")
             if (s.remoteFailures > 0) append(" YouTube refused ${s.remoteFailures}; they are still in the Lyrenne copy.")
         },
         style = MaterialTheme.typography.bodyLarge
     )
+    s.remoteRefusal?.let { why ->
+        Spacer(Modifier.height(12.dp))
+        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+            Text(
+                why,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
     Spacer(Modifier.height(20.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { MoveInController.close(); MoveInController.openPlaylist() }) { Text("Import another") }

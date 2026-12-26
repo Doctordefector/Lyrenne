@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -301,7 +303,7 @@ internal fun ExportPresetDialog(preset: EqPreset, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = { clipboard.setText(AnnotatedString(text)); copied = true }) { Text(if (copied) "Copied" else "Copy") }
+            LyButton(onClick = { clipboard.setText(AnnotatedString(text)); copied = true }) { Text(if (copied) "Copied" else "Copy") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
@@ -337,7 +339,7 @@ internal fun ImportPresetDialog(player: DesktopPlayer, vlcBands: List<Float>, on
             }
         },
         confirmButton = {
-            Button(enabled = text.isNotBlank(), onClick = {
+            LyButton(enabled = text.isNotBlank(), onClick = {
                 val preset = runCatching { EqPresetText.import(text, vlcBands) }.getOrNull()
                 if (preset == null) {
                     error = "That doesn't look like an equalizer preset."
@@ -370,7 +372,7 @@ internal fun SavePresetDialog(suggested: String, onSave: (String) -> Unit, onDis
                 modifier = Modifier.fillMaxWidth().suppressMediaKeys()
             )
         },
-        confirmButton = { Button(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text("Save") } },
+        confirmButton = { LyButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

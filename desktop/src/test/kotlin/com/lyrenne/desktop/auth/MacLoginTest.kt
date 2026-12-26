@@ -30,6 +30,26 @@ class MacLoginTest {
     }
 
     @Test
+    fun `mac v11 under the pepper salt opens`() {
+        // KeychainKeyProviderUserDataDirProtection: Chrome with its own --user-data-dir writes v11
+        // under PBKDF2(password, "pepper", 1003). What a real Mac sent in 2026-12, 41 of 41 cookies.
+        val pepper = BrowserCookieExtractor.macKeys("mock_password")[1]
+        val v10 = BrowserCookieExtractor.encryptCbcV10(ByteArray(32) { 9 } + "SAPISID-value".toByteArray(), pepper)
+        val v11 = "v11".toByteArray() + v10.copyOfRange(3, v10.size)
+        assertEquals("SAPISID-value", BrowserCookieExtractor.decryptMac(v11, BrowserCookieExtractor.macMockKeys))
+        // The default salt still opens v10, and v11 is never read on Linux's v10-only path.
+        val plain = BrowserCookieExtractor.encryptCbcV10("x-value".toByteArray(), BrowserCookieExtractor.macMockKey)
+        assertEquals("x-value", BrowserCookieExtractor.decryptMac(plain, BrowserCookieExtractor.macMockKeys))
+        assertNull(BrowserCookieExtractor.decryptCbcV10(v11, pepper))
+    }
+
+    @Test
+    fun `the login chrome turns off the per-profile cookie key`() {
+        val args = BrowserLoginHelper.launchArgs(LoginBrowser(BrowserKind.CHROMIUM, File("chrome"), "Chrome", File("p")))
+        assertTrue(args.any { it.startsWith("--disable-features=") && "KeychainKeyProviderUserDataDirProtection" in it })
+    }
+
+    @Test
     fun `a cookie from the real keychain does not open with the mock key`() {
         val other = BrowserCookieExtractor.encryptLinuxV10("secret-value-long-enough".toByteArray())
         val opened = BrowserCookieExtractor.decryptCbcV10(other, BrowserCookieExtractor.macMockKey)

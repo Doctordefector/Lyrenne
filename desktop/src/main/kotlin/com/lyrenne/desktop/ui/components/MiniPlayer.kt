@@ -21,10 +21,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -42,16 +46,16 @@ import com.lyrenne.desktop.sync.YouTubeWrites
 import com.lyrenne.desktop.ui.theme.LocalLyrenneExtras
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun MiniPlayer(
     player: DesktopPlayer,
     modifier: Modifier = Modifier,
-    onQueueClick: () -> Unit = {},
-    onLyricsClick: () -> Unit = {},
-    lyricsActive: Boolean = false,
-    queueActive: Boolean = false,
-    artTint: State<Color> = remember { mutableStateOf(Color.Transparent) }
+    panelTab: SidePanelTab? = null,
+    onPanelTab: (SidePanelTab) -> Unit = {},
+    artTint: State<Color> = remember { mutableStateOf(Color.Transparent) },
+    onArtistClick: (String) -> Unit = {}
 ) {
     // Position is left out: it ticks five times a second, and only the seek bar and the time
     // readout draw it. They collect it themselves, so the rest of the bar stays still.
@@ -59,6 +63,7 @@ fun MiniPlayer(
     val scope = rememberCoroutineScope()
     var showSleepMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var outputDevices by remember { mutableStateOf<List<DesktopPlayer.OutputDevice>?>(null) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     val sleepTimer by player.sleepTimer.collectAsState()
@@ -127,13 +132,7 @@ fun MiniPlayer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = song.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        ArtistLink(song, onArtistClick)
                     }
                     SongMenu(songMenu, song, player)
                 }
@@ -173,6 +172,7 @@ fun MiniPlayer(
                                 if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Pause" else "Play"
                             )
+                            LoadingRing(player.loading.collectAsState().value, 36.dp)
                         }
                     }
                     Tip("Next (${com.lyrenne.desktop.ui.ShortcutKeys.label("Right")})") {
@@ -200,42 +200,22 @@ fun MiniPlayer(
 
             Spacer(Modifier.width(12.dp))
 
-            // ---- Right: lyrics, queue, overflow, volume
-            // Stage gets its own button when the volume slider can spare the room, else a menu entry.
-            val stageInDock = layout.volumeSliderWidth >= 96.dp
+            // ---- Right: two pinned buttons (Lyrics and Queue unless changed), overflow, volume.
+            // The pinned pair is the listener's: right-click one to swap it, and whatever is not
+            // pinned (History, Stage) waits in the overflow. Same 160 dp budget as before.
+            val slots = DockSlot.parse(prefs.dockSlots)
             Row(
                 Modifier.weight(1f),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (stageInDock) LabeledPlayerButton(
-                    onClick = com.lyrenne.desktop.ui.stage.StageMode::open,
-                    icon = Icons.Outlined.Fullscreen,
-                    label = "Stage",
-                    contentDescription = "Open Stage",
-                    selected = false,
-                    shortcut = com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL
-                )
-                LabeledPlayerButton(
-                    onClick = onLyricsClick,
-                    icon = PlayerIcons.Lyrics,
-                    label = "Lyrics",
-                    contentDescription = if (lyricsActive) "Close lyrics" else "Open lyrics",
-                    selected = lyricsActive,
-                    shortcut = com.lyrenne.desktop.ui.ShortcutKeys.label("L")
-                )
-                LabeledPlayerButton(
-                    onClick = onQueueClick,
-                    icon = PlayerIcons.Queue,
-                    label = "Queue",
-                    contentDescription = if (queueActive) "Close queue" else "Open queue",
-                    selected = queueActive,
-                    shortcut = com.lyrenne.desktop.ui.ShortcutKeys.queueLabel
-                )
+                slots.forEachIndexed { position, slot ->
+                    DockSlotButton(slot, position, slots, panelTab, onPanelTab)
+                }
 
                 // Speed and the sleep timer are rare, so they live in the overflow at every width.
                 Box {
-                    Tip(if (stageInDock) "Speed and sleep timer" else "Stage, speed and sleep timer") {
+                    Tip("More: " + (DockSlot.entries.filter { it !in slots }.map { it.label } + listOf("speed", "sleep timer", "audio output")).joinToString(", ")) {
                         IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(40.dp)) {
                             // Tinted while a speed or sleep timer is set, so that state stays visible.
                             Icon(
@@ -246,12 +226,15 @@ fun MiniPlayer(
                         }
                     }
                     DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                        if (!stageInDock) DropdownMenuItem(
-                            text = { Text("Stage") },
-                            onClick = { showMoreMenu = false; com.lyrenne.desktop.ui.stage.StageMode.open() },
-                            leadingIcon = { Icon(Icons.Outlined.Fullscreen, null) },
-                            trailingIcon = { Text(com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL) }
-                        )
+                        DockSlot.entries.filter { it !in slots }.forEach { slot ->
+                            DropdownMenuItem(
+                                text = { Text(slot.label) },
+                                onClick = { showMoreMenu = false; runSlot(slot, panelTab, onPanelTab) },
+                                leadingIcon = { Icon(slot.icon, null) },
+                                trailingIcon = { slotShortcut(slot)?.let { Text(it) } }
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Playback speed") },
                             onClick = { showMoreMenu = false; showSpeedMenu = true },
@@ -264,6 +247,22 @@ fun MiniPlayer(
                             leadingIcon = { Icon(Icons.Outlined.Timer, null) },
                             trailingIcon = { if (sleepTimer != null) Icon(Icons.Default.Check, null) }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Audio output") },
+                            onClick = { showMoreMenu = false; outputDevices = player.outputDevices() },
+                            leadingIcon = { Icon(Icons.Default.Speaker, null) }
+                        )
+                    }
+                    // Output devices, listed when opened so a headset plugged in since shows up
+                    DropdownMenu(expanded = outputDevices != null, onDismissRequest = { outputDevices = null }) {
+                        val chosen = prefs.audioOutputDevice
+                        (listOf(DesktopPlayer.OutputDevice("", "System default")) + outputDevices.orEmpty()).forEach { device ->
+                            DropdownMenuItem(
+                                text = { Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { player.setOutputDevice(device.id); outputDevices = null },
+                                leadingIcon = { if (device.id == chosen) Icon(Icons.Default.Check, null) }
+                            )
+                        }
                     }
                     PlaybackSpeedMenu(
                         expanded = showSpeedMenu,
@@ -329,10 +328,70 @@ fun MiniPlayer(
                         },
                         onValueChangeFinished = { PreferencesManager.setVolume(PreferencesManager.preferences.value.volume) },
                         modifier = Modifier
-                            .width(if (stageInDock) layout.volumeSliderWidth - 40.dp else layout.volumeSliderWidth)
+                            .width(layout.volumeSliderWidth)
                             .wheelStep({ PreferencesManager.preferences.value.volume }, 0.05f, onChange = onVolume)
                     )
                 }
+            }
+        }
+    }
+}
+
+private fun runSlot(slot: DockSlot, panelTab: SidePanelTab?, onPanelTab: (SidePanelTab) -> Unit) {
+    val tab = slot.tab
+    if (tab != null) onPanelTab(tab) else com.lyrenne.desktop.ui.stage.StageMode.open()
+}
+
+private fun slotShortcut(slot: DockSlot): String? = when (slot) {
+    DockSlot.Lyrics -> com.lyrenne.desktop.ui.ShortcutKeys.label("L")
+    DockSlot.Queue -> com.lyrenne.desktop.ui.ShortcutKeys.queueLabel
+    DockSlot.Stage -> com.lyrenne.desktop.ui.stage.STAGE_SHORTCUT_LABEL
+    DockSlot.History -> null
+}
+
+/**
+ * One pinned dock button: opens its panel tab (lit while that tab shows) or Stage. Right-click
+ * offers the other buttons to put in its place.
+ */
+@Composable
+private fun DockSlotButton(slot: DockSlot, position: Int, slots: List<DockSlot>, panelTab: SidePanelTab?, onPanelTab: (SidePanelTab) -> Unit) {
+    var swapping by remember { mutableStateOf(false) }
+    val active = slot.tab != null && slot.tab == panelTab
+    Box(Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed) swapping = true
+            }
+        }
+    }) {
+        LabeledPlayerButton(
+            onClick = { runSlot(slot, panelTab, onPanelTab) },
+            icon = slot.icon,
+            label = slot.label,
+            contentDescription = when {
+                slot.tab == null -> "Open ${slot.label}"
+                active -> "Close ${slot.label.lowercase()}"
+                else -> "Open ${slot.label.lowercase()}"
+            },
+            selected = active,
+            shortcut = slotShortcut(slot)
+        )
+        DropdownMenu(expanded = swapping, onDismissRequest = { swapping = false }) {
+            Text(
+                "Put here instead", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            DockSlot.entries.filter { it != slot }.forEach { other ->
+                DropdownMenuItem(
+                    text = { Text(other.label) },
+                    leadingIcon = { Icon(other.icon, null) },
+                    onClick = {
+                        swapping = false
+                        PreferencesManager.setDockSlots(DockSlot.store(DockSlot.pin(slots, position, other)))
+                    }
+                )
             }
         }
     }
@@ -377,8 +436,8 @@ private fun LabeledPlayerButton(
     label: String,
     contentDescription: String,
     selected: Boolean,
-    shortcut: String
-) = Tip("$contentDescription ($shortcut)") {
+    shortcut: String?
+) = Tip(if (shortcut != null) "$contentDescription ($shortcut) · right-click to swap" else "$contentDescription · right-click to swap") {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.width(40.dp).clip(RoundedCornerShape(10.dp))
@@ -509,7 +568,8 @@ internal fun formatTime(ms: Long): String {
  * at true 16:9, whose centre square is picture. Album art (googleusercontent) is already square.
  */
 internal fun squareCropFriendly(url: String?): String? {
-    if (url == null || "ytimg.com" !in url) return url
+    // Only video stills (/vi/, /vi_webp/). A playlist's own cover (/pl_c/) is signed: without its query it is a 404
+    if (url == null || "ytimg.com/vi" !in url) return url
     return url.substringBefore('?').replace(Regex("/(hq|sd|maxres)default"), "/mqdefault")
 }
 
@@ -550,3 +610,58 @@ private fun SeekRow(player: DesktopPlayer, duration: Long) {
         )
     }
 }
+
+/**
+ * The playing song's artist, which opens the artist page (issue #31). Queue entries only carry
+ * the artist's name, so the id comes from the library, or else from YouTube's queue endpoint.
+ * A song with several artists offers a choice.
+ */
+@Composable
+private fun ArtistLink(song: com.lyrenne.desktop.playback.SongInfo, onArtistClick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var choices by remember(song.id) { mutableStateOf(emptyList<Pair<String, String>>()) }
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box {
+        Text(
+            text = song.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textDecoration = if (hovered) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                .clickable(interactionSource = hover, indication = null) {
+                    scope.launch {
+                        val artists = artistsOf(song.id)
+                        if (artists.size == 1) onArtistClick(artists[0].first) else choices = artists
+                    }
+                }
+        )
+        DropdownMenu(expanded = choices.isNotEmpty(), onDismissRequest = { choices = emptyList() }) {
+            choices.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { choices = emptyList(); onArtistClick(id) }
+                )
+            }
+        }
+    }
+}
+
+/** (browseId, name) of a song's artists, library first. Empty when neither source knows. */
+private suspend fun artistsOf(songId: String): List<Pair<String, String>> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val known = runCatching {
+            DatabaseHelper.getArtistsForSong(songId).first()
+                .filter { it.id.startsWith("UC") }
+                .map { it.id to it.name }
+        }.getOrNull().orEmpty()
+        known.ifEmpty {
+            com.metrolist.innertube.YouTube.queue(listOf(songId)).getOrNull()
+                ?.firstOrNull()?.artists
+                ?.mapNotNull { a -> a.id?.let { it to a.name } }
+                .orEmpty()
+        }
+    }

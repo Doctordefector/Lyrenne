@@ -47,14 +47,23 @@ data class PlaylistImportState(
     /** One per source track, null while it is still being searched. */
     val matches: List<TrackMatch?> = emptyList(),
     val name: String = "",
-    val createOnYouTube: Boolean = false,
+    /** On by default: someone signed in and moving their music over wants it on their account. */
+    val createOnYouTube: Boolean = true,
     val saved: Int = 0,
     val savedPlaylistId: String? = null,
     val savedRemotely: Boolean = false,
     val remoteFailures: Int = 0,
+    /** YouTube was asked to create the playlist and refused: why, in plain words. */
+    val remoteRefusal: String? = null,
+    /** YouTube is refusing searches and the import is sitting it out before trying again. */
+    val paused: Boolean = false,
+    /** The last search run ended because YouTube kept refusing. */
+    val searchRefused: Boolean = false,
 ) {
     val matchedCount get() = matches.count { it?.chosen != null }
     val doneCount get() = matches.count { it != null }
+    /** Songs whose search failed, or never ran because the user stopped it. */
+    val uncheckedCount get() = matches.count { it?.quality == MatchQuality.UNCHECKED && it.chosen == null }
 }
 
 /**
@@ -213,15 +222,24 @@ object MoveInController {
         // A few searches at once: fast enough that songs pop in steadily, gentle enough not to
         // look like a flood to YouTube.
         val gate = Semaphore(3)
+        val search = PatientSearch(::searchYouTubeMusic, onPause = { on ->
+            if (on) Timber.w("Move in: YouTube is refusing searches, pausing")
+            _playlist.update { if (it.source === source) it.copy(paused = on) else it }
+        })
+        val todo = _playlist.value.matches.withIndex().filter { it.value == null }.map { it.index }
         withContext(Dispatchers.IO) {
-            source.tracks.mapIndexed { index, track ->
+            todo.map { index ->
+                val track = source.tracks[index]
                 async {
                     gate.withPermit {
-                        val match = runCatching { TrackMatcher.match(track, ::searchYouTubeMusic) }
-                            .getOrElse { e ->
-                                if (e is CancellationException) throw e
-                                TrackMatch(track, emptyList(), null, MatchQuality.NONE)
-                            }
+                        val match = try {
+                            TrackMatcher.match(track, search::find)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (e !is PatientSearch.RefusedException) Timber.w("Move in: a search failed: ${e.message?.take(200)}")
+                            TrackMatch(track, emptyList(), null, MatchQuality.UNCHECKED)
+                        }
                         _playlist.update { s ->
                             if (s.source !== source) s
                             else s.copy(matches = s.matches.toMutableList().also { it[index] = match })
@@ -230,7 +248,25 @@ object MoveInController {
                 }
             }.awaitAll()
         }
-        _playlist.update { if (it.source === source) it.copy(phase = PlaylistPhase.REVIEW) else it }
+        _playlist.update {
+            if (it.source === source) it.copy(phase = PlaylistPhase.REVIEW, paused = false, searchRefused = search.refused) else it
+        }
+        val end = _playlist.value
+        if (end.source === source) Timber.i("Move in: matched ${source.tracks.size} songs from ${source.service.label}: ${MoveInSummary.matchLine(end)}")
+    }
+
+    /** Searches again for the songs whose search failed or was stopped. Everything else, picks included, stays. */
+    fun checkAgain() {
+        val source = _playlist.value.source ?: return
+        if (_playlist.value.phase != PlaylistPhase.REVIEW || _playlist.value.uncheckedCount == 0) return
+        playlistJob?.cancel()
+        _playlist.update { s ->
+            s.copy(
+                phase = PlaylistPhase.MATCHING, searchRefused = false,
+                matches = s.matches.map { m -> m?.takeUnless { it.quality == MatchQuality.UNCHECKED && it.chosen == null } }
+            )
+        }
+        playlistJob = scope.launch { matchAll(source) }
     }
 
     internal suspend fun searchYouTubeMusic(query: String, videos: Boolean): List<Candidate> {
@@ -262,7 +298,12 @@ object MoveInController {
         playlistJob?.cancel()
         _playlist.update { s ->
             if (s.phase != PlaylistPhase.MATCHING) s
-            else s.copy(phase = PlaylistPhase.REVIEW)
+            else s.copy(
+                phase = PlaylistPhase.REVIEW, paused = false,
+                matches = s.matches.mapIndexed { i, m ->
+                    m ?: TrackMatch(s.source!!.tracks[i], emptyList(), null, MatchQuality.UNCHECKED)
+                }
+            )
         }
     }
 
@@ -304,16 +345,29 @@ object MoveInController {
             if (isRemote) {
                 // One at a time and in order, so the YouTube copy has the same order
                 for ((i, c) in songs.withIndex()) {
-                    val ok = runCatching { YouTube.addToPlaylist(id, c.videoId).getOrThrow() }.isSuccess
-                    if (!ok) failures++
+                    val result = runCatching { com.lyrenne.desktop.sync.YouTubeEdits.live.addToPlaylist(id, c.videoId).getOrThrow() }
+                    if (result.isFailure) {
+                        // The first refusal says why; the rest would only repeat it.
+                        if (failures == 0) Timber.w("Move in: YouTube refused a song: ${result.exceptionOrNull()?.message?.take(200)}")
+                        failures++
+                    }
                     _playlist.update { it.copy(saved = i + 1) }
                     delay(150)
                 }
             }
+            Timber.i(
+                "Move in: saved \"$name\", ${songs.size} songs, " + when {
+                    isRemote -> "on YouTube, $failures refused"
+                    remote -> "Lyrenne only: YouTube would not create the playlist"
+                    !isSignedIn -> "Lyrenne only: signed out"
+                    else -> "Lyrenne only: Also create it on YouTube was off"
+                }
+            )
             _playlist.update {
                 it.copy(
                     phase = PlaylistPhase.SAVED, saved = songs.size, savedPlaylistId = id,
-                    savedRemotely = isRemote, remoteFailures = failures
+                    savedRemotely = isRemote, remoteFailures = failures,
+                    remoteRefusal = if (remote && !isRemote) YouTubeWrites.lastError.value else null
                 )
             }
         }

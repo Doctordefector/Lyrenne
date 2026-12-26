@@ -85,6 +85,8 @@ private fun configureImageLoader() {
                     .maxSizeBytes(PreferencesManager.preferences.value.cacheSize)
                     .build()
             }
+            // Covers are fetched at the size they are drawn, not the list's 60-120 px thumbnail
+            .components { add(com.lyrenne.desktop.art.ArtSizeInterceptor()) }
             .build()
     }
 }
@@ -144,14 +146,14 @@ fun main(args: Array<String>) {
     try {
         if ("--headless" in args) com.lyrenne.desktop.headless.Headless.run(args)
         else if ("--smoke-play" in args) SmokeTest.run(args)
-        else runApp()
+        else runApp(minimized = "--minimized" in args)
     } catch (e: Throwable) {
         reportFatal(e, log)
         exitProcess(1)
     }
 }
 
-private fun runApp() {
+private fun runApp(minimized: Boolean = false) {
     // Before the database opens: a second copy only wakes the first one up.
     // A headless copy (the Steam Deck plugin's) quits when poked, so try once more after it has gone.
     // A windowed copy just gets shown twice.
@@ -188,6 +190,7 @@ private fun runApp() {
     DatabaseHelper.initialize()
     PreferencesManager.initialize()
     configureImageLoader()
+    runCatching { NativeMemoryGuard.start() }.onFailure { Timber.w(it, "Memory guard unavailable") } // never worth a failed launch
     applyNetworkPreferences()
     // Seeds the OS light/dark read here, before any window, instead of inside composition.
     com.lyrenne.desktop.ui.theme.SystemTheme.isDark.value
@@ -212,6 +215,8 @@ private fun runApp() {
         // Centred as well as clamped: a window sized to fit is still useless if the platform
         // places it partly off-screen.
         val windowState = rememberWindowState(
+            // In the taskbar from the start: the setting, or --minimized (remotes like the Car Thing launch it this way)
+            isMinimized = minimized || PreferencesManager.preferences.value.startMinimized,
             size = defaultWindowSize(),
             position = WindowPosition(Alignment.Center)
         )
@@ -265,6 +270,7 @@ private fun runApp() {
         // Initialize VLC, auth, media keys, queue restore, and integrations off the main thread
         LaunchedEffect(player) {
             // First, so Cmd+Q during startup already goes through quit().
+            com.lyrenne.desktop.link.LyrenneLink.onQuit = quit // a remote's Quit is the tray's Quit
             com.lyrenne.desktop.mac.MacIntegration.install(
                 onQuit = quit,
                 onShowWindow = { windowVisible = true; windowState.isMinimized = false }
@@ -496,6 +502,23 @@ private fun runApp() {
                 } catch (e: Exception) {
                     Timber.w("Could not set minimum window size: ${e.message}")
                 }
+            }
+
+            // The native title bar follows the app's theme (issue #24)
+            val systemDark by com.lyrenne.desktop.ui.theme.SystemTheme.isDark.collectAsState()
+            val darkFrame = when (prefs.themeMode) {
+                com.lyrenne.desktop.settings.ThemeMode.DARK -> true
+                com.lyrenne.desktop.settings.ThemeMode.LIGHT -> false
+                com.lyrenne.desktop.settings.ThemeMode.SYSTEM -> systemDark
+            }
+            LaunchedEffect(darkFrame) {
+                while (!window.isDisplayable) kotlinx.coroutines.delay(50)
+                com.lyrenne.desktop.integration.WindowsTitleBar.setDark(window, darkFrame)
+            }
+            // Previous / Play / Next under the taskbar thumbnail (issue #30)
+            LaunchedEffect(Unit) {
+                while (!window.isDisplayable) kotlinx.coroutines.delay(50)
+                com.lyrenne.desktop.integration.WindowsThumbBar.install(window, player)
             }
 
             LyrenneTheme(themeMode = prefs.themeMode) {

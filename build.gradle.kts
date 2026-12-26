@@ -2,8 +2,8 @@ plugins {
     alias(libs.plugins.hilt) apply (false)
     alias(libs.plugins.kotlin.ksp) apply (false)
     alias(libs.plugins.kotlin.serialization) apply false
-    id("org.jetbrains.compose") version "1.8.0" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.10" apply false
+    id("org.jetbrains.compose") version "1.13.0" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
 }
 
 buildscript {

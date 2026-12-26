@@ -15,8 +15,8 @@ plugins {
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
     alias(libs.plugins.kotlin.serialization)
-    id("app.cash.sqldelight") version "2.0.2"
-    id("com.google.protobuf") version "0.9.4"
+    id("app.cash.sqldelight") version "2.4.1"
+    id("com.google.protobuf") version "0.10.1"
 }
 
 kotlin {
@@ -24,7 +24,7 @@ kotlin {
 }
 
 // The one version number. AutoUpdater reads it from the generated version.properties.
-val lyrenneVersion = "2.22.0"
+val lyrenneVersion = "2.29.2"
 
 // Compose packages for the OS it runs on, so per-OS build steps key off the host.
 val hostOs = System.getProperty("os.name").orEmpty()
@@ -39,15 +39,12 @@ sourceSets {
         kotlin.srcDir("${project.rootDir}/kugou/src/main/kotlin")
         kotlin.srcDir("${project.rootDir}/lastfm/src/main/kotlin")
         kotlin.srcDir("${project.rootDir}/shazamkit/src/main/kotlin")
-        proto {
-            srcDir("src/main/proto")
-        }
     }
 }
 
 protobuf {
     protoc {
-        artifact = "com.google.protobuf:protoc:3.25.5"
+        artifact = "com.google.protobuf:protoc:4.37.1"
     }
 }
 
@@ -62,6 +59,7 @@ tasks.named<ProcessResources>("processResources") {
 
 dependencies {
     testImplementation(libs.junit)
+    testImplementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
     // Compose Desktop
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
@@ -69,8 +67,8 @@ dependencies {
     implementation(compose.components.resources)
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
 
     // Networking (used by innertube)
     implementation(libs.ktor.client.core)
@@ -82,16 +80,18 @@ dependencies {
     // Shared module dependencies
     implementation(libs.brotli)
     implementation(libs.extractor) { exclude(group = "com.google.protobuf") }
+    // Upstream's successor to innertube. Streams come from it first, the rest still uses innertube
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
     implementation(libs.ktor.client.cio) // Used by lrclib
 
     // Image loading for desktop
-    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
 
     // Audio playback - VLC bindings
-    implementation("uk.co.caprica:vlcj:4.8.3")
-    implementation("net.java.dev.jna:jna:5.17.0")
-    implementation("net.java.dev.jna:jna-platform:5.17.0")
+    implementation("uk.co.caprica:vlcj:4.12.1")
+    implementation("net.java.dev.jna:jna:5.19.1")
+    implementation("net.java.dev.jna:jna-platform:5.19.1")
 
     // OS media session: Windows SMTC, Linux MPRIS (Now Playing, media buttons, timeline)
     implementation("dev.toastbits:mediasession:0.1.1") {
@@ -102,27 +102,27 @@ dependencies {
     }
 
     // JSON
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     // Lyrics romanization, offline: ICU transliterates every script, kuromoji reads Japanese kanji
-    implementation("com.ibm.icu:icu4j:76.1")
+    implementation("com.ibm.icu:icu4j:79.1")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
 
     // Logging
-    implementation("org.slf4j:slf4j-simple:2.0.16")
+    implementation("org.slf4j:slf4j-simple:2.0.20")
 
     // SQLDelight for local database
-    implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
-    implementation("app.cash.sqldelight:coroutines-extensions:2.0.2")
+    implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
+    implementation("app.cash.sqldelight:coroutines-extensions:2.4.1")
 
     // Protocol Buffers (Listen Together)
-    implementation("com.google.protobuf:protobuf-java:3.25.5")
+    implementation("com.google.protobuf:protobuf-java:4.37.1")
 
     // OkHttp WebSocket (Listen Together) — already pulled by ktor-client-okhttp but declare explicitly
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     // QR code for pairing the Lyrenne Link phone remote (core only, no Android/Swing parts)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
 }
 
 compose.desktop {
@@ -147,6 +147,8 @@ compose.desktop {
             "-XX:MinHeapFreeRatio=10",
             "-XX:MaxHeapFreeRatio=30",
             "-XX:G1PeriodicGCInterval=30000",
+            // NativeMemoryGuard's System.gc() runs as a concurrent cycle, not a UI-pausing full GC
+            "-XX:+ExplicitGCInvokesConcurrent",
             "-XX:ParallelGCThreads=2",
             "-XX:ConcGCThreads=1",
             "-XX:CICompilerCount=3",
@@ -169,7 +171,7 @@ compose.desktop {
 
             // Include required JVM modules in the custom runtime. jdk.security.auth: dbus-java
             // (MPRIS on Linux) reads the Unix uid through it for D-Bus authentication.
-            modules("java.sql", "java.naming", "java.net.http", "jdk.unsupported", "jdk.security.auth", "jdk.httpserver")
+            modules("java.sql", "java.naming", "java.net.http", "jdk.unsupported", "jdk.security.auth", "jdk.httpserver", "java.management", "jdk.management")
 
             packageName = "Lyrenne"
             packageVersion = lyrenneVersion

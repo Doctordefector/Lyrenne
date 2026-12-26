@@ -79,6 +79,34 @@ class PlaylistSourcesTest {
     }
 
     @Test
+    fun `a playlist someone shared themselves keeps its name, total and artists`() {
+        // These pages have no ld+json. Made up, in the shape of a real pl.u- page (2026-12-22).
+        fun page(footer: String) = """<meta name="apple:title" content="Bath &amp; Chill">
+            <script type="application/json" id="serialized-server-data">{"data":[{"sections":[
+            {"id":"track-list - pl.u-x","items":[
+              {"title":"Ring Ring Ring","artistName":"Tyler, The Creator","duration":201869,"subtitleLinks":[{"title":"Tyler, The Creator"}]},
+              {"title":"All The Stars","artistName":"Kendrick Lamar, SZA","duration":232190,"subtitleLinks":[{"title":"Kendrick Lamar"},{"title":"SZA"}]},
+              {"title":"Kids","artistName":"Gorillaz & Neneh Cherry","duration":225840}]},
+            {"id":"track-list-footer-section - pl.u-x","items":[{"id":"track-list-footer - pl.u-x","description":"$footer"}]}
+            ]}]}</script>"""
+        val p = PlaylistSources.parseAppleMusic(page("3 songs, 11 minutes"))
+        assertEquals("Bath & Chill", p.name)
+        assertEquals(listOf(listOf("Tyler, The Creator"), listOf("Kendrick Lamar", "SZA"), listOf("Gorillaz", "Neneh Cherry")), p.tracks.map { it.artists })
+        assertEquals(3, p.totalTracks)
+        assertNull(p.limitNote)
+        val long = PlaylistSources.parseAppleMusic(page("1,204 songs, 70 hours"))
+        assertEquals(1204, long.totalTracks)
+        assertNotNull(long.limitNote)
+    }
+
+    @Test
+    fun `spotify artist names keep their commas`() {
+        val artists = PlaylistSources.parseSpotifyEmbed(text("spotify-embed-playlist.html")).tracks.map { it.artists }
+        assertTrue(listOf("Earth, Wind & Fire") in artists)
+        assertTrue(listOf("Eurythmics", "Annie Lennox", "Dave Stewart") in artists)
+    }
+
+    @Test
     fun `apple music album page`() {
         val p = PlaylistSources.parseAppleMusic(text("apple-album.html"))
         assertEquals(listOf(SourceTrack("Angel Of My Dreams", listOf("JADE"), "Angel Of My Dreams - Single", 197639)), p.tracks)

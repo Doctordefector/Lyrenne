@@ -7,6 +7,7 @@ import com.lyrenne.desktop.lyrics.LyricsOffsets
 import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.PlaybackState
 import com.lyrenne.desktop.playback.RepeatMode
+import com.lyrenne.desktop.playback.SongInfo
 import com.lyrenne.desktop.playback.knownDurationMs
 import com.lyrenne.desktop.playback.toPlayerSongInfo
 import com.lyrenne.desktop.settings.PreferencesManager
@@ -61,6 +62,8 @@ object LyrenneLink {
 
     @Volatile private var accent: Pair<String, String?>? = null // song id to hex
     @Volatile private var liked = false
+    /** The app's own Quit (saves the queue first), for remotes; unset when there is no window to quit. */
+    @Volatile var onQuit: (() -> Unit)? = null
 
     fun initialize(player: DesktopPlayer) {
         if (this.player != null) return
@@ -255,15 +258,115 @@ object LyrenneLink {
                     val song = (value as? JsonObject)?.let { LinkJson.songFrom(it) } ?: return "No song"
                     onMain { if (op == "playNext") player.addToQueueNext(song) else player.addToQueue(song) }
                 }
+                "quit" -> {
+                    val quit = onQuit ?: return "Lyrenne can't be closed from here"
+                    onMain { quit() }
+                }
                 else -> return "Unknown command"
             }
             return null
         }
 
         override fun play(body: JsonObject): String? {
+            body["playlist"]?.jsonPrimitive?.contentOrNull?.let { id ->
+                val songs = playlistSongs(id) ?: return "Couldn't load that playlist"
+                if (songs.isEmpty()) return "That playlist is empty"
+                val start = (body["index"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(songs.indices)
+                onMain { player.playQueue(songs, start) }
+                return null
+            }
             val song = (body["song"] as? JsonObject)?.let { LinkJson.songFrom(it) } ?: return "No song"
             onMain { player.playSong(song) }
             return null
+        }
+
+        // --- Library: what a remote can browse without the window ---
+
+        /** Podcast episodes and Shorts sounds: not music a remote browses. */
+        private val hiddenPlaylists = setOf("SE", "SS", "VLLM")
+
+        override fun library(): JsonObject = runBlocking(Dispatchers.IO) {
+            val liked = DatabaseHelper.getLikedSongs().first()
+            val rows = DatabaseHelper.getAllPlaylistsOnce().filter { it.id !in hiddenPlaylists && it.id != LIKED }
+            buildJsonObject {
+                put("items", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", LIKED); put("name", "Liked songs"); put("count", liked.size)
+                        put("thumb", liked.firstOrNull()?.thumbnailUrl)
+                    })
+                    rows.forEach { p ->
+                        add(buildJsonObject {
+                            put("id", p.id); put("name", p.name)
+                            put("count", p.remoteSongCount?.toInt() ?: DatabaseHelper.getPlaylistSongCount(p.id))
+                            put("thumb", com.lyrenne.desktop.sync.PlaylistCovers.webUrl(p.thumbnailUrl))
+                        })
+                    }
+                })
+            }
+        }
+
+        override fun playlist(id: String): JsonObject? {
+            val songs = playlistSongs(id) ?: return null
+            val name = if (id == LIKED) "Liked songs"
+                else DatabaseHelper.getAllPlaylistsOnce().firstOrNull { it.id == id }?.name ?: "Playlist"
+            return buildJsonObject {
+                put("id", id); put("name", name)
+                put("items", JsonArray(songs.map { LinkJson.song(it) }))
+            }
+        }
+
+        /**
+         * A playlist's songs, kept for a few minutes so opening one and then playing from it fetches
+         * once. Liked songs and local playlists come from the database, YouTube playlists from
+         * YouTube, paged like PlaylistScreen (signed-out paging for voting playlists, issue #20).
+         */
+        private val playlistCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<SongInfo>>>()
+
+        private fun playlistSongs(id: String): List<SongInfo>? {
+            if (id.isBlank() || id.length > 100) return null
+            playlistCache[id]?.let { (at, songs) -> if (System.currentTimeMillis() - at < PLAYLIST_TTL_MS) return songs }
+            val songs = runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(45_000) {
+                    val row = DatabaseHelper.getAllPlaylistsOnce().firstOrNull { it.id == id }
+                    when {
+                        id == LIKED -> fromDb(DatabaseHelper.getLikedSongs().first())
+                        row != null && row.browseId == null -> fromDb(DatabaseHelper.getSongsForPlaylist(id).first())
+                        else -> fromYouTube(id)
+                    }
+                }
+            } ?: return null
+            playlistCache[id] = System.currentTimeMillis() to songs
+            return songs
+        }
+
+        private fun fromDb(rows: List<com.lyrenne.desktop.db.Song>): List<SongInfo> {
+            val artists = DatabaseHelper.getAllSongArtistNames()
+            return rows.map { s ->
+                SongInfo(
+                    id = s.id, title = s.title, artist = artists[s.id] ?: s.albumName ?: "Unknown Artist",
+                    album = s.albumName, duration = s.duration.toInt(), thumbnailUrl = s.thumbnailUrl,
+                )
+            }
+        }
+
+        private suspend fun fromYouTube(id: String): List<SongInfo>? {
+            val (first, signedOut) = com.lyrenne.desktop.ui.screens.loadPlaylistFirstPage(id).getOrNull() ?: return null
+            val songs = first.songs.toMutableList()
+            var cont = first.songsContinuation
+            while (cont != null && songs.size < MAX_PLAYLIST_SONGS) {
+                val page = YouTube.playlistContinuation(cont, anonymous = signedOut).getOrNull() ?: break
+                songs += page.songs
+                cont = page.continuation
+            }
+            return songs.map { it.toPlayerSongInfo() }
+        }
+
+        private companion object {
+            /** Liked Music: Library's own Liked tab reads it from the database, so Link does too. */
+            const val LIKED = "LM"
+            const val PLAYLIST_TTL_MS = 5 * 60_000L
+            /** Enough for any real playlist; keeps a runaway continuation from paging forever. */
+            const val MAX_PLAYLIST_SONGS = 3000
         }
 
         override fun art(songId: String?): Pair<ByteArray, String>? {

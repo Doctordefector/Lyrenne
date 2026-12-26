@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.material.icons.outlined.Download
 import com.lyrenne.desktop.ui.components.PillTab
 import androidx.compose.ui.focus.onFocusChanged
@@ -13,6 +15,8 @@ import com.lyrenne.desktop.ui.components.TrackRow
 import com.lyrenne.desktop.ui.components.CollapsibleSearchField
 import com.lyrenne.desktop.ui.components.Tip
 import com.lyrenne.desktop.ui.components.ConfirmDialog
+import com.lyrenne.desktop.ui.components.label
+import com.lyrenne.desktop.ui.components.removal
 import com.lyrenne.desktop.ui.theme.selectedChipColors
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.background
@@ -130,7 +134,7 @@ fun LibraryScreen(
 
     // Load artist names map (batch load for efficiency)
     var artistNamesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(librarySongs) {
+    LaunchedEffect(librarySongs, downloadedSongs) {
         withContext(Dispatchers.IO) {
             artistNamesMap = DatabaseHelper.getAllSongArtistNames()
         }
@@ -236,7 +240,7 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Button(onClick = onSignIn) { Text("Sign in") }
+                    LyButton(onClick = onSignIn) { Text("Sign in") }
                 }
             }
         }
@@ -449,13 +453,15 @@ private fun SongsTab(
                     SecondaryAction("Shuffle", Icons.Default.Shuffle, onClick = { scope.launch { player.playQueue(songInfos.shuffled()) } })
                     if (showLikedOnly) {
                         // The Liked Songs row among the playlists had this, and that row is gone.
-                        Tip("Download all") {
-                            IconButton(onClick = {
+                        com.lyrenne.desktop.ui.components.CollectionDownloadButton(
+                            songIds = songInfos.map { it.id },
+                            title = com.lyrenne.desktop.ui.AutoPlaylistType.LIKED.title,
+                            onDownload = {
                                 DownloadManager.queueDownloads(
                                     songInfos, subfolder = com.lyrenne.desktop.ui.AutoPlaylistType.LIKED.title
                                 )
-                            }) { Icon(Icons.Outlined.Download, "Download all") }
-                        }
+                            }
+                        )
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
@@ -741,6 +747,7 @@ private fun PlaylistsTab(
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
 
     val filteredPlaylists = remember(playlists, searchQuery) {
         // YouTube's own Liked Music (LM) duplicates the local Liked Songs auto playlist above.
@@ -766,8 +773,11 @@ private fun PlaylistsTab(
                 TextButton(
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
+                            // Read the name now: the field is cleared on the next line, before the
+                            // coroutine runs, and reading it inside sent YouTube an empty title (400).
+                            val name = newPlaylistName.trim()
                             scope.launch(Dispatchers.IO) {
-                                YouTubeWrites.createPlaylist(newPlaylistName.trim())
+                                YouTubeWrites.createPlaylist(name)
                             }
                             newPlaylistName = ""
                             showCreateDialog = false
@@ -858,18 +868,7 @@ private fun PlaylistsTab(
             var localSongCount by remember(playlist.id) { mutableStateOf<Int?>(null) }
 
             if (confirmDelete) {
-                ConfirmDialog(
-                    title = "Delete playlist?",
-                    text = "\"${playlist.name}\" is deleted here and on YouTube. The songs stay in your library.",
-                    confirmLabel = "Delete",
-                    onConfirm = {
-                        scope.launch(Dispatchers.IO) {
-                            DatabaseHelper.deletePlaylist(playlist.id)
-                            YouTubeWrites.deletePlaylist(playlist.id)
-                        }
-                    },
-                    onDismiss = { confirmDelete = false }
-                )
+                com.lyrenne.desktop.ui.components.DeletePlaylistDialog(playlist, onDismiss = { confirmDelete = false })
             }
 
             if (isLocal) {
@@ -889,9 +888,10 @@ private fun PlaylistsTab(
                     )
                 },
                 leadingContent = {
-                    if (playlist.thumbnailUrl != null) {
+                    val art = com.lyrenne.desktop.sync.PlaylistCovers.art(playlist.thumbnailUrl)
+                    if (art != null) {
                         AsyncImage(
-                            model = playlist.thumbnailUrl,
+                            model = art,
                             contentDescription = null,
                             modifier = Modifier
                                 .size(56.dp)
@@ -907,7 +907,8 @@ private fun PlaylistsTab(
                     }
                 },
                 trailingContent = {
-                    if (isLocal) {
+                    // Every playlist but the ones YouTube makes itself
+                    playlist.removal()?.let { removal ->
                         Box {
                             Tip("More options") {
                                 IconButton(onClick = { showMenu = true }) {
@@ -915,8 +916,9 @@ private fun PlaylistsTab(
                                 }
                             }
                             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(playlist, coverEditor) { showMenu = false }
                                 DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showMenu = false
                                         confirmDelete = true

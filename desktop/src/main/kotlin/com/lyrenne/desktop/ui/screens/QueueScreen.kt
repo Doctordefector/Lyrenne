@@ -2,7 +2,6 @@ package com.lyrenne.desktop.ui.screens
 
 import com.lyrenne.desktop.ui.components.Tip
 import com.lyrenne.desktop.ui.components.TrackRow
-import com.lyrenne.desktop.ui.components.ConfirmDialog
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,15 +43,12 @@ fun QueueScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var confirmClear by remember { mutableStateOf(false) }
-    if (confirmClear) {
-        ConfirmDialog(
-            title = "Clear queue?",
-            text = "Everything after the playing song is removed.",
-            confirmLabel = "Clear",
-            onConfirm = { player.clearQueue() },
-            onDismiss = { confirmClear = false }
-        )
+    // Removing and clearing act at once and offer Undo, instead of asking first
+    var undo by remember { mutableStateOf<QueueUndo?>(null) }
+    fun withUndo(message: String, change: () -> Unit) {
+        val before = player.queueSnapshot()
+        change()
+        undo = QueueUndo(message, before, player.queueSnapshot())
     }
 
     val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
@@ -62,11 +58,13 @@ fun QueueScreen(
     var dragOffsetY by remember { mutableStateOf(0f) }
     var targetIndex by remember { mutableStateOf<Int?>(null) }
 
-    // Build the list of items that are NOT the current song (for "Up Next")
+    // Up Next is only what is still to play; songs already played sit under their own header
+    // below it (issue #33). They stay in the queue so Previous still reaches them.
     val upNextItems = remember(state.queue, state.currentIndex) {
-        state.queue.mapIndexedNotNull { index, song ->
-            if (index != state.currentIndex) index to song else null
-        }
+        state.queue.withIndex().drop(state.currentIndex + 1).map { it.index to it.value }
+    }
+    val playedItems = remember(state.queue, state.currentIndex) {
+        state.queue.withIndex().take(state.currentIndex.coerceAtLeast(0)).map { it.index to it.value }
     }
 
     // Where autoplay's songs start. Songs the user adds go in above them, so the header says so.
@@ -79,6 +77,7 @@ fun QueueScreen(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp
     ) {
+      Box(Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header
             Row(
@@ -89,12 +88,7 @@ fun QueueScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Tip("Close (Esc)") {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, "Close")
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
+                    // Closed from the panel's tab strip, which holds the one close button
                     Text(
                         "Queue",
                         style = MaterialTheme.typography.headlineSmall
@@ -143,7 +137,7 @@ fun QueueScreen(
                     // Clear queue button
                     Tip("Clear queue") {
                         IconButton(
-                            onClick = { confirmClear = true },
+                            onClick = { withUndo("Queue cleared") { player.clearQueue() } },
                             enabled = state.queue.size > 1
                         ) {
                             Icon(Icons.Default.ClearAll, "Clear queue")
@@ -180,8 +174,11 @@ fun QueueScreen(
                         Spacer(Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            // Where the playing song sits in the queue (issue #34)
                             Text(
-                                "Now Playing",
+                                if (state.currentIndex in state.queue.indices)
+                                    "Now Playing · ${state.currentIndex + 1} of ${state.queue.size}"
+                                else "Now Playing",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -260,7 +257,7 @@ fun QueueScreen(
                                 }
                             },
                             onRemove = {
-                                player.removeFromQueue(queueIndex)
+                                withUndo("Removed ${song.title}") { player.removeFromQueue(queueIndex) }
                             },
                             onDragStart = {
                                 draggedIndex = displayIndex
@@ -285,6 +282,37 @@ fun QueueScreen(
                                 dragOffsetY = 0f
                                 targetIndex = null
                             }
+                        )
+                    }
+                }
+
+                if (playedItems.isNotEmpty()) {
+                    item(key = "played-header") {
+                        Text(
+                            "Played",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp)
+                        )
+                    }
+                    itemsIndexed(
+                        items = playedItems,
+                        key = { _, pair -> "played_${pair.second.id}_${pair.first}" }
+                    ) { _, (queueIndex, song) ->
+                        QueueItem(
+                            song = song,
+                            player = player,
+                            isDragged = false,
+                            isDropTarget = false,
+                            dragOffsetY = 0f,
+                            onPlay = { scope.launch { player.playAtIndex(queueIndex) } },
+                            onRemove = {
+                                withUndo("Removed ${song.title}") { player.removeFromQueue(queueIndex) }
+                            },
+                            draggable = false,
+                            onDragStart = {},
+                            onDrag = {},
+                            onDragEnd = {}
                         )
                     }
                 }
@@ -319,6 +347,73 @@ fun QueueScreen(
                         }
                     }
                 }
+            }
+        }
+        QueueUndoBar(
+            undo = undo,
+            onUndo = { u ->
+                undo = null
+                player.undoQueueChange(u.before, u.after)
+            },
+            onTimeout = { u -> if (undo === u) undo = null },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+        )
+      }
+    }
+}
+
+/** What the queue panel's Undo puts back: the queue [before] a change that left it as [after]. */
+private class QueueUndo(
+    val message: String,
+    val before: DesktopPlayer.QueueSnapshot,
+    val after: DesktopPlayer.QueueSnapshot,
+)
+
+/** "Queue cleared  Undo" for six seconds after a removal or a clear. */
+@Composable
+private fun QueueUndoBar(
+    undo: QueueUndo?,
+    onUndo: (QueueUndo) -> Unit,
+    onTimeout: (QueueUndo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LaunchedEffect(undo) {
+        val shown = undo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(6_000)
+        onTimeout(shown)
+    }
+    // Keeps the last message on screen while it fades out
+    var last by remember { mutableStateOf<QueueUndo?>(null) }
+    if (undo != null) last = undo
+    androidx.compose.animation.AnimatedVisibility(
+        visible = undo != null,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val u = last ?: return@AnimatedVisibility
+        Surface(
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shape = MaterialTheme.shapes.extraLarge,
+            shadowElevation = 6.dp
+        ) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    u.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = { onUndo(u) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)
+                ) { Text("Undo") }
             }
         }
     }
@@ -357,6 +452,7 @@ private fun QueueItem(
     dragOffsetY: Float,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    draggable: Boolean = true,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit
@@ -371,7 +467,7 @@ private fun QueueItem(
         player = player,
         onClick = onPlay,
         subtitle = if (song.suggested) "Suggested · ${song.artist}" else song.artist,
-        leading = {
+        leading = if (!draggable) null else ({
             // A dedicated handle: drag starts at once, no long press.
             Icon(
                 Icons.Default.DragHandle,
@@ -392,7 +488,7 @@ private fun QueueItem(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.width(8.dp))
-        },
+        }),
         modifier = Modifier
             .then(
                 if (isDragged) {

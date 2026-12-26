@@ -36,6 +36,8 @@ object LinkRoutes {
             get && path == "/api/state" -> Route("state", Access.CONTROL)
             get && path == "/api/queue" -> Route("queue", Access.CONTROL)
             get && path == "/api/search" -> Route("search", Access.CONTROL)
+            get && path == "/api/library" -> Route("library", Access.CONTROL)
+            get && path == "/api/playlist" -> Route("playlist", Access.CONTROL)
             method == "POST" && path == "/api/cmd" -> Route("cmd", Access.CONTROL)
             method == "POST" && path == "/api/play" -> Route("play", Access.CONTROL)
             else -> null

@@ -86,7 +86,8 @@ fun DetailTopBar(onBack: () -> Unit, title: String, collapsed: Boolean, onPlay: 
  */
 @Composable
 fun DetailHeader(
-    thumbnail: String?,
+    /** A URL, or anything else Coil loads, such as a playlist cover's file. */
+    thumbnail: Any?,
     kind: String,
     title: String,
     meta: String?,
@@ -97,13 +98,17 @@ fun DetailHeader(
     circleArt: Boolean = false,
     subtitle: @Composable () -> Unit = {},
     below: @Composable () -> Unit = {},
-    more: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null
+    more: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+    /** The collection's song ids: given, the download button shows progress, stop and remove. */
+    downloadIds: List<String>? = null,
+    /** False while a playlist still has pages to load, so "all downloaded" cannot be known yet. */
+    downloadComplete: Boolean = true,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         val artSize = if (maxWidth < 560.dp) 128.dp else 184.dp
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Bottom) {
             AsyncImage(
-                model = squareCropFriendly(thumbnail),
+                model = if (thumbnail is String) squareCropFriendly(thumbnail) else thumbnail,
                 contentDescription = null,
                 modifier = Modifier.size(artSize)
                     .clip(if (circleArt) CircleShape else RoundedCornerShape(8.dp)),
@@ -142,7 +147,9 @@ fun DetailHeader(
                             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle") }
                         }
                     }
-                    if (onDownload != null) {
+                    if (onDownload != null && downloadIds != null) {
+                        CollectionDownloadButton(downloadIds, title, onDownload, downloadComplete)
+                    } else if (onDownload != null) {
                         Tip("Download all") {
                             IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "Download all") }
                         }

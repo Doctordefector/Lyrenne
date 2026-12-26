@@ -31,7 +31,7 @@ import java.io.File
  *   ./gradlew :desktop:test --tests '*UiSnapshot*' -Psnapshots
  *
  * Output: build/snapshots/<name>.png. Steps come from build/snapshots/steps.txt, one per line:
- * `size W H`, `theme dark|light`, `tray` (the tray panel alone), `vlc` (load libvlc), `wait MS`, `click X Y`, `rclick X Y`, `scroll X Y DY`, `shot NAME`.
+ * `size W H`, `theme dark|light`, `tray` (the tray panel alone), `vlc` (load libvlc), `mem LABEL` (heap and private bytes), `gc`, `guard` (start NativeMemoryGuard), `wait MS`, `click X Y`, `rclick X Y`, `scroll X Y DY`, `shot NAME`.
  */
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
 class UiSnapshot {
@@ -137,6 +137,18 @@ class UiSnapshot {
                     }
                     pump(300)
                 }
+                // `mem LABEL`: heap in use and the process's private bytes, to chase memory growth
+                "mem" -> {
+                    val rt = Runtime.getRuntime()
+                    val pid = ProcessHandle.current().pid()
+                    val private = runCatching {
+                        ProcessBuilder("powershell", "-NoProfile", "-Command", "(Get-Process -Id $pid).PrivateMemorySize64")
+                            .start().inputStream.bufferedReader().readText().trim().toLong() / 1_048_576
+                    }.getOrDefault(-1)
+                    println("mem ${p.getOrElse(1) { "" }}: heap ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} MB, private $private MB")
+                }
+                "guard" -> com.lyrenne.desktop.NativeMemoryGuard.start()
+                "gc" -> { System.gc(); Thread.sleep(500); System.gc(); pump(500) }
                 "shot" -> {
                     val data = frame().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                     File(out, "${p[1]}.png").writeBytes(data.bytes)

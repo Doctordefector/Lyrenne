@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.link
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -118,8 +120,8 @@ fun PairingDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (!prefs.remoteEnabled) Button(onClick = { LyrenneLink.setRemoteEnabled(true) }) { Text("Turn on") }
-            else Button(onClick = onDismiss) { Text("Done") }
+            if (!prefs.remoteEnabled) LyButton(onClick = { LyrenneLink.setRemoteEnabled(true) }) { Text("Turn on") }
+            else LyButton(onClick = onDismiss) { Text("Done") }
         },
         dismissButton = {
             if (prefs.remoteEnabled) TextButton(onClick = { LyrenneLink.setRemoteEnabled(false); onDismiss() }) { Text("Turn off remote") }

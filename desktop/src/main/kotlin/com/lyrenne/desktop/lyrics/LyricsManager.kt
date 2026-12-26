@@ -73,12 +73,11 @@ object LyricsManager {
 
             val effectiveDuration = if (durationSec <= 0) -1 else durationSec
 
-            // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube Lyrics → YouTube Transcript
-            val result = tryBetterLyrics(title, artist, effectiveDuration, album)
-                ?: tryLrcLib(title, artist, effectiveDuration, album)
-                ?: tryKuGou(title, artist, effectiveDuration, album)
-                ?: tryYouTubeLyrics(songId)
-                ?: tryYouTubeTranscript(songId)
+            // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube
+            val result = tryBetterLyrics(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryLrcLib(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryKuGou(title, artist, effectiveDuration, album).unlessNotice()
+                ?: tryYouTubeLyrics(songId).unlessNotice()
 
             // A lookup cancelled by a track change must not write over the next one's state.
             ensureActive()
@@ -134,7 +133,7 @@ object LyricsManager {
             ).awaitAll().flatten()
 
             found
-                .filter { it.text.isNotBlank() }
+                .filter { it.text.isNotBlank() && !LyricsPlaceholder.isNotice(it.text) }
                 .distinctBy { it.text.trim() }
                 .sortedWith(compareByDescending<LyricsCandidate> { it.hasWordTiming }.thenByDescending { it.isSynced })
         }
@@ -261,12 +260,14 @@ object LyricsManager {
         }
     }
 
-    /** YouTube Music lyrics — plain text from YouTube's own lyrics endpoint */
+    /** YouTube Music's own lyrics, timed when it has them so and plain otherwise */
     private suspend fun tryYouTubeLyrics(songId: String): Pair<String, String>? {
         return try {
             val nextResult = YouTube.next(WatchEndpoint(videoId = songId)).getOrNull()
             val endpoint = nextResult?.lyricsEndpoint ?: return null
-            val lyrics = YouTube.lyrics(endpoint).getOrNull()
+            val timed = YouTube.timedLyrics(endpoint).onFailure { Timber.d("YouTube timed lyrics failed: ${it.message}") }.getOrNull()
+            ensureStillWanted()
+            val lyrics = timed?.takeIf { it.isNotBlank() } ?: YouTube.lyrics(endpoint).getOrNull()
             ensureStillWanted()
             if (!lyrics.isNullOrBlank()) lyrics to "YouTube" else null
         } catch (e: CancellationException) {
@@ -277,18 +278,14 @@ object LyricsManager {
         }
     }
 
-    /** YouTube transcript — synced captions/subtitles as LRC fallback */
-    private suspend fun tryYouTubeTranscript(songId: String): Pair<String, String>? {
-        return try {
-            val transcript = YouTube.transcript(songId).getOrNull()
-            ensureStillWanted()
-            if (!transcript.isNullOrBlank()) transcript to "YouTube Transcript" else null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.d("YouTube transcript failed: ${e.message}")
-            null
-        }
+    /**
+     * A provider's answer, or null when it is only an instrumental notice (KuGou's "纯音乐，请欣赏"),
+     * which used to sit on screen as the song's lyrics. Null lets the chain try the next provider.
+     */
+    private fun Pair<String, String>?.unlessNotice(): Pair<String, String>? {
+        if (this == null || !LyricsPlaceholder.isNotice(first)) return this
+        Timber.i("Lyrics: $second sent an instrumental notice, not lyrics")
+        return null
     }
 
     fun clear() {

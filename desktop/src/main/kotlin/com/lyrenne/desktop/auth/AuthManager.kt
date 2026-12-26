@@ -348,6 +348,64 @@ object AuthManager {
         }
     }
 
+    private val visitorLock = Mutex()
+    @Volatile private var visitorTriedAt = 0L
+
+    /**
+     * Makes sure innertube sends a visitor ID before a stream is resolved. Signed in it comes with
+     * the credentials; signed out nothing ever set one, and without it YouTube answers most player
+     * requests with a bot check (what the Android app ran into on 2026-12-01). Fetched once, and
+     * when that fails, tried again at most once a minute.
+     */
+    suspend fun ensureVisitorData() {
+        if (YouTube.visitorData != null) return
+        visitorLock.withLock {
+            if (YouTube.visitorData != null) return
+            val now = System.currentTimeMillis()
+            if (now - visitorTriedAt < 60_000) return
+            visitorTriedAt = now
+            val id = try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { YouTube.visitorData().getOrNull() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            // A sign-in that landed meanwhile brought its own
+            if (id != null && YouTube.visitorData == null) YouTube.visitorData = id
+            Timber.i("Visitor ID: ${if (id != null) "fetched" else "unavailable"}")
+        }
+    }
+
+    @Volatile private var anonymousVisitor: String? = null
+    @Volatile private var anonymousTriedAt = 0L
+
+    /**
+     * A visitor ID that belongs to no account, for stream requests sent signed out while signed
+     * in (the fallback when YouTube refuses the session its streams). The signed-in visitor ID is
+     * tied to the session, so it is not reused. Fetched once; a failure is retried after a minute.
+     */
+    suspend fun anonymousVisitorData(): String? {
+        if (YouTube.cookie == null) return YouTube.visitorData
+        anonymousVisitor?.let { return it }
+        return visitorLock.withLock {
+            anonymousVisitor ?: run {
+                val now = System.currentTimeMillis()
+                if (now - anonymousTriedAt < 60_000) return@run null
+                anonymousTriedAt = now
+                val id = try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { YouTube.visitorData().getOrNull() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                anonymousVisitor = id
+                id
+            }
+        }
+    }
+
     private fun applyCredentials(credentials: AuthCredentials) {
         YouTube.cookie = credentials.cookie
         YouTube.visitorData = credentials.visitorData.takeIf { it.isNotBlank() }

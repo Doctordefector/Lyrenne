@@ -31,6 +31,8 @@ class LinkProtocolTest {
         assertEquals(Access.CONTROL, access("GET", "/api/state"))
         assertEquals(Access.CONTROL, access("GET", "/api/queue"))
         assertEquals(Access.CONTROL, access("GET", "/api/search"))
+        assertEquals(Access.CONTROL, access("GET", "/api/library"))
+        assertEquals(Access.CONTROL, access("GET", "/api/playlist"))
         assertEquals(Access.CONTROL, access("POST", "/api/cmd"))
         assertEquals(Access.CONTROL, access("POST", "/api/play"))
     }

@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyButton
+import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
@@ -180,7 +182,7 @@ private fun ReadyState(
         Spacer(Modifier.height(16.dp))
 
         if (hasMicrophone) {
-            Button(
+            LyButton(
                 onClick = onStart,
                 modifier = Modifier.size(120.dp),
                 shape = CircleShape
@@ -298,7 +300,7 @@ private fun ListeningState(onCancel: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
 
-        OutlinedButton(onClick = onCancel) {
+        LyOutlinedButton(onClick = onCancel) {
             Text("Cancel")
         }
     }
@@ -401,7 +403,7 @@ private fun SuccessState(
         ) {
             // Play on YouTube Music (if video ID available)
             result.youtubeVideoId?.let { videoId ->
-                Button(
+                LyButton(
                     onClick = {
                         scope.launch {
                             val songInfo = SongInfo(
@@ -421,7 +423,7 @@ private fun SuccessState(
                 }
             }
 
-            OutlinedButton(onClick = onTryAgain) {
+            LyOutlinedButton(onClick = onTryAgain) {
                 Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Try Again")
@@ -469,7 +471,7 @@ private fun NoMatchState(
 
         Spacer(Modifier.height(8.dp))
 
-        Button(onClick = onTryAgain) {
+        LyButton(onClick = onTryAgain) {
             Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("Try Again")
@@ -507,7 +509,7 @@ private fun ErrorState(
 
         Spacer(Modifier.height(8.dp))
 
-        Button(onClick = onTryAgain) {
+        LyButton(onClick = onTryAgain) {
             Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("Try Again")

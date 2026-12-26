@@ -32,6 +32,8 @@ class LinkServerTest {
         }
         override fun play(body: JsonObject): String? { commands += "play"; return null }
         override fun art(songId: String?): Pair<ByteArray, String>? = null
+        override fun library() = buildJsonObject { put("items", buildJsonArray { add(buildJsonObject { put("id", "LM") }) }) }
+        override fun playlist(id: String) = if (id == "LM") buildJsonObject { put("id", id) } else null
     }
 
     private val server = LinkServer(backend, 0, lan = false, token = { token }, remoteEnabled = { remoteOn })
@@ -92,6 +94,17 @@ class LinkServerTest {
         assertEquals(listOf("next"), commands)
         // The token also works as ?t=, which is how EventSource sends it.
         assertEquals(200, raw("GET", "/api/state?t=$token").first)
+    }
+
+    @Test
+    fun `library and playlists need the token, and an unknown playlist is a 404`() {
+        assertEquals(401, raw("GET", "/api/library").first)
+        assertEquals(401, raw("GET", "/api/playlist?id=LM").first)
+        val (code, body) = raw("GET", "/api/library", auth)
+        assertEquals(200, code)
+        assertEquals("LM", Json.parseToJsonElement(body).jsonObject["items"]!!.jsonArray[0].jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals(200, raw("GET", "/api/playlist?id=LM", auth).first)
+        assertEquals(404, raw("GET", "/api/playlist?id=nope", auth).first)
     }
 
     @Test

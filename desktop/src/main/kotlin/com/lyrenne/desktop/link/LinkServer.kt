@@ -22,7 +22,12 @@ interface LinkBackend {
     fun search(query: String): JsonObject
     /** Null on success, else an error message for the page. */
     fun command(op: String, value: JsonElement?): String?
+    /** Plays `{"song": {...}}`, or `{"playlist": id, "index": n}` from [library] as the new queue. */
     fun play(body: JsonObject): String?
+    /** The library's playlists, Liked songs first: `{"items": [{id, name, count, thumb}]}`. */
+    fun library(): JsonObject = buildJsonObject { put("items", JsonArray(emptyList())) }
+    /** One playlist's songs (`{id, name, items}`), or null when it can't be loaded. */
+    fun playlist(id: String): JsonObject? = null
     /** The cover of the song with [songId] (or of whatever plays), as bytes and a content type. */
     fun art(songId: String?): Pair<ByteArray, String>?
     /** A page subscribed to live events; a chance to start the lyrics lookup. */
@@ -156,6 +161,9 @@ class LinkServer(
                 "lyrics" -> json(ex, 200, backend.lyrics())
                 "queue" -> json(ex, 200, backend.queue())
                 "search" -> json(ex, 200, backend.search(query["q"].orEmpty().take(200)))
+                "library" -> json(ex, 200, backend.library())
+                "playlist" -> backend.playlist(query["id"].orEmpty().take(100))
+                    ?.let { json(ex, 200, it) } ?: json(ex, 404, error("Couldn't load that playlist"))
                 "art" -> art(ex, query["v"])
                 "cmd" -> body(ex)?.let { b ->
                     val op = b["op"]?.jsonPrimitive?.contentOrNull.orEmpty()

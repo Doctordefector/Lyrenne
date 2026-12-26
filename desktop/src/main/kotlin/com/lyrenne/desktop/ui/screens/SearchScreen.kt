@@ -48,14 +48,16 @@ import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.media.suppressMediaKeys
 import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.SongInfo
+import com.lyrenne.desktop.search.SearchRanking
 import com.lyrenne.desktop.settings.PreferencesManager
 import com.lyrenne.desktop.ui.components.PlaylistPickerDialog
 import com.lyrenne.desktop.ui.screens.toSongInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class SearchFilter(val value: String, val label: String) {
     All("", "All"),
@@ -84,48 +86,95 @@ fun SearchScreen(
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf(SearchFilter.All) }
-    var showSuggestions by remember { mutableStateOf(false) }
-    var suggestionJob by remember { mutableStateOf<Job?>(null) }
+    // One search at a time: the next letter, filter or Enter drops the one before
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    /** The search and filter the results on screen answer, so Enter after typing does not ask twice. */
+    var shownFor by remember { mutableStateOf<Pair<String, SearchFilter>?>(null) }
+    /** The last search finished with Enter, a suggestion or a click: suggestions hide until it is edited. */
+    var settled by remember { mutableStateOf("") }
+
+    /** Remembers the search, unless paused in privacy settings. Never for one still being typed. */
+    fun settle(searchQuery: String) {
+        settled = searchQuery
+        suggestions = emptyList()
+        if (searchQuery.isBlank() || PreferencesManager.preferences.value.pauseSearchHistory) return
+        scope.launch(Dispatchers.IO) {
+            try { DatabaseHelper.addSearchHistory(searchQuery.trim()) } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun load(searchQuery: String, filter: SearchFilter, typing: Boolean) {
+        val hideExplicit = PreferencesManager.preferences.value.hideExplicit
+        fun ranked(items: List<YTItem>) = SearchRanking.results(searchQuery, items, { it.title }, { "${it.title} ${itemSubtitle(it)}" })
+        val found = if (filter == SearchFilter.All) {
+            YouTube.searchSummary(searchQuery).map { page ->
+                page.filterExplicit(hideExplicit).summaries.map { it.copy(items = ranked(it.items)) } to emptyList<YTItem>()
+            }
+        } else {
+            YouTube.search(searchQuery, YouTube.SearchFilter(filter.value)).map { result ->
+                emptyList<SearchSummary>() to ranked(if (hideExplicit) result.items.filterNot { it.explicit } else result.items)
+            }
+        }
+        // A dropped search comes back as an ordinary failure: it must not touch what is on screen
+        currentCoroutineContext().ensureActive()
+        found.onSuccess { (sections, items) ->
+            summaries = sections
+            searchResults = items
+            searchError = null
+            shownFor = searchQuery to filter
+        }.onFailure {
+            // While typing, the next letter asks again; what is on screen stays
+            if (typing) return
+            // A connection failure is not "no results": say what happened, offer Retry.
+            summaries = emptyList()
+            searchResults = emptyList()
+            shownFor = null
+            searchError = friendlyErrorMessage(it, "Search failed")
+        }
+    }
 
     fun performSearch(searchQuery: String = query) {
         if (searchQuery.isBlank()) return
-        scope.launch {
+        settle(searchQuery)
+        if (shownFor == searchQuery to selectedFilter) return
+        searchJob?.cancel()
+        searchJob = scope.launch {
             isLoading = true
-            showSuggestions = false
-            // Record search history (unless paused in privacy settings)
-            if (!PreferencesManager.preferences.value.pauseSearchHistory) {
-                withContext(Dispatchers.IO) {
-                    try { DatabaseHelper.addSearchHistory(searchQuery.trim()) } catch (_: Exception) {}
-                }
-            }
             searchError = null
-            val hideExplicit = PreferencesManager.preferences.value.hideExplicit
-            try {
-                if (selectedFilter == SearchFilter.All) {
-                    YouTube.searchSummary(searchQuery).onSuccess { page ->
-                        summaries = page.filterExplicit(hideExplicit).summaries
-                        searchResults = emptyList()
-                    }.onFailure {
-                        summaries = emptyList()
-                        searchError = friendlyErrorMessage(it, "Search failed")
-                    }
-                } else {
-                    YouTube.search(searchQuery, YouTube.SearchFilter(selectedFilter.value)).onSuccess { result ->
-                        searchResults = if (hideExplicit) result.items.filterNot { it.explicit } else result.items
-                        summaries = emptyList()
-                    }.onFailure {
-                        // A connection failure is not "no results": say what happened, offer Retry.
-                        searchResults = emptyList()
-                        searchError = friendlyErrorMessage(it, "Search failed")
-                    }
-                }
-            } finally {
-                isLoading = false
+            load(searchQuery, selectedFilter, typing = false)
+            isLoading = false
+        }
+    }
+
+    /** Results and suggestions while typing (issue #38), once the typing pauses. */
+    fun searchAsTyped() {
+        searchJob?.cancel()
+        isLoading = false
+        val typed = query
+        if (typed.trim().length < 2) {
+            suggestions = emptyList()
+            if (typed.isBlank()) {
+                searchResults = emptyList()
+                summaries = emptyList()
+                searchError = null
+                shownFor = null
+                settled = ""
             }
+            return
+        }
+        searchJob = scope.launch {
+            delay(300) // One request per pause, not per letter: YouTube blocks bursts of searches
+            launch {
+                val found = YouTube.searchSuggestions(typed)
+                ensureActive()
+                found.onSuccess { suggestions = SearchRanking.suggestions(typed, it.queries).filterNot { q -> q.equals(typed.trim(), ignoreCase = true) } }
+            }
+            load(typed, selectedFilter, typing = true)
         }
     }
 
     fun openItem(item: YTItem) {
+        if (settled != query) settle(query)
         when (item) {
             is SongItem -> scope.launch { player.playSong(item.toDesktopSongInfo()) }
             is AlbumItem -> onAlbumClick(item.browseId)
@@ -141,21 +190,6 @@ fun SearchScreen(
         }
     }
 
-    fun loadSuggestions() {
-        if (query.length < 2) {
-            suggestions = emptyList()
-            return
-        }
-        suggestionJob?.cancel()
-        suggestionJob = scope.launch {
-            delay(300) // Debounce: wait 300ms before fetching
-            YouTube.searchSuggestions(query).onSuccess { result ->
-                suggestions = result.queries
-                showSuggestions = suggestions.isNotEmpty()
-            }
-        }
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().padding(LyrenneTokens.contentPadding)
     ) {
@@ -164,7 +198,7 @@ fun SearchScreen(
             value = query,
             onValueChange = {
                 query = it
-                loadSuggestions()
+                searchAsTyped()
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,10 +216,7 @@ fun SearchScreen(
                     Tip("Clear") {
                         IconButton(onClick = {
                             query = ""
-                            searchResults = emptyList()
-                            summaries = emptyList()
-                            searchError = null
-                            suggestions = emptyList()
+                            searchAsTyped()
                         }) {
                             Icon(Icons.Default.Clear, "Clear")
                         }
@@ -229,23 +260,29 @@ fun SearchScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // Suggestions or Results
+        // YouTube's ways to finish the search, above the results already there for what is typed
+        if (suggestions.isNotEmpty() && query != settled) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                suggestions.take(8).forEach { suggestion ->
+                    SuggestionChip(
+                        onClick = {
+                            query = suggestion
+                            performSearch(suggestion)
+                        },
+                        label = { Text(suggestion) },
+                        icon = { Icon(Icons.Default.Search, null, Modifier.size(16.dp)) },
+                        shape = RoundedCornerShape(50)
+                    )
+                }
+            }
+        }
+
+        // Results
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                showSuggestions && suggestions.isNotEmpty() -> {
-                    LazyColumn {
-                        items(suggestions) { suggestion ->
-                            ListItem(
-                                headlineContent = { Text(suggestion) },
-                                leadingContent = { Icon(Icons.Default.Search, null) },
-                                modifier = Modifier.clickable {
-                                    query = suggestion
-                                    performSearch(suggestion)
-                                }
-                            )
-                        }
-                    }
-                }
                 isLoading -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center)
@@ -282,7 +319,8 @@ fun SearchScreen(
                         }
                     }
                 }
-                query.isNotEmpty() && !isLoading -> {
+                // Only once a search came back empty, not while the first letters are on their way
+                query.isNotEmpty() && shownFor != null -> {
                     // A bare "No results found" reads as the app being broken, which is exactly
                     // the impression that made the Videos filter look faulty when it was working
                     // correctly all along. The app knows something the user does not: it searches
@@ -306,6 +344,7 @@ fun SearchScreen(
                         )
                     }
                 }
+                query.isNotBlank() -> {}
                 else -> {
                     // Search history (when idle)
                     val searchHistory by remember { DatabaseHelper.getSearchHistory() }

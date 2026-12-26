@@ -268,7 +268,9 @@ One stage at a time, each with the old code still behind it until it has shipped
    old stream chain behind `StreamExtraction`, with NewPipeUtils and MetrolistExtractor. Once streams have
    shipped and held up, delete that chain, both of those and `innertube/strategy`.
 
-The `android` branch has its own copy of `innertube/` with calls removed here. Do not copy this folder over it.
+The `android` branch reads, edits and streams through innertubex too, with this same `innertube/`: merge `main` into it
+rather than fixing its copy by hand. Its `StreamExtraction`, `StreamUrls` and `YouTubeEdits` are twins of the desktop's, so
+carry fixes over. It needs `compileSdk` 37 (the library's demand) and AGP 9.5 for that.
 
 ### Build
 - **CI builds with Amazon Corretto 21** (setup-java, all three workflows). It was Temurin until 2.28.0, when a breach of Adoptium's CI (2026-12-24) took their API offline. The JDK is not only a build tool: jlink puts it in every package, so changing it changes what ships. The smoke tests print its vendor (`java: Amazon.com Inc. ...`)
@@ -737,6 +739,16 @@ not in that catalogue at any filter setting. Worth knowing if someone reports it
 itself is not music-specific (`getStreamUrl` uses `ANDROID_VR_NO_AUTH` and takes any audio adaptive
 format), and NewPipeExtractor is already a compiled dependency, so only *discovery* is missing.
 Deemed a mobile-shaped want and deliberately not built.
+
+## Search as you type, originals first (issue #38)
+
+- One search per typing pause (300 ms), and each new one cancels the last. Do not shorten it: YouTube blocks a
+  connection that sends bursts of searches. A cancelled call comes back from `YouTube.*` as an ordinary failure, so
+  `load` checks its own job before touching the screen.
+- A search is remembered only when it is settled: Enter, a suggestion, or opening a result. Never while typing.
+- `search/SearchRanking.kt` puts edits (slowed, remix, karaoke...) under the originals that fit the search, unless
+  the search asks for one. It only ever moves edits down; the rest keeps YouTube's order. The Android app compiles
+  the same file (`sharedDesktopSources`), so it must not import anything of the desktop's.
 
 ## Theming
 
@@ -2028,7 +2040,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.29.2 (streamed songs skip at once: the next stream is found ahead and recent ones are kept, issue #37). Before it v2.29.1 (Linux: the volume no longer answers its own echo, which kept 2.5 cores busy from launch until the first song played; system-default audio output leaves VLC's device alone, since ALSA cannot open `""` and went silent after a pause; `pause()` uses `setPause(true)`, because vlcj's `pause()` toggles. Found on a real Deck: an idle check of CPU and memory with a restored, unplayed queue belongs in every Linux test). Before it v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.30.0 (search as you type, originals above their edits, issue #38). Before it v2.29.2 (streamed songs skip at once: the next stream is found ahead and recent ones are kept, issue #37). Before it v2.29.1 (Linux: the volume no longer answers its own echo, which kept 2.5 cores busy from launch until the first song played; system-default audio output leaves VLC's device alone, since ALSA cannot open `""` and went silent after a pause; `pause()` uses `setPause(true)`, because vlcj's `pause()` toggles. Found on a real Deck: an idle check of CPU and memory with a restored, unplayed queue belongs in every Linux test). Before it v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

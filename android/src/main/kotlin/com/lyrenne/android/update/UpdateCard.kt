@@ -58,6 +58,7 @@ fun UpdateCard() {
                 is UpdateState.Available -> "Download" to { Updater.download(context) }
                 is UpdateState.Ready -> "Install" to { Updater.install(context) }
                 UpdateState.Checking, is UpdateState.Downloading -> null to {}
+                is UpdateState.Failed -> if ((state as UpdateState.Failed).retry != null) "Try again" to { Updater.download(context) } else "Check" to { Updater.check() }
                 else -> "Check" to { Updater.check() }
             }
             if (label != null) {

@@ -122,4 +122,8 @@ object Prefs {
      * UpNext, Shuffle or Repeat. Defaults to Lyrics, the one most people open from the card.
      */
     val cardSlot = Pref("cardSlot", "Lyrics")
+
+    // Updates
+    /** The update last put off on Home, see Updater.snooze. */
+    val updateSnoozed = Pref("updateSnoozed", "")
 }

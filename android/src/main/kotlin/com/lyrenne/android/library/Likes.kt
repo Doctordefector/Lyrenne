@@ -59,12 +59,11 @@ object Likes {
             try {
                 val want = isLiked(id)
                 if (pushed[id] == want) return@launch
-                val response = YouTube.likeVideo(id, want)
-                val ok = response.getOrNull()?.status?.value?.let { it in 200..299 } == true
-                if (ok) pushed[id] = want
+                val result = YouTubeEdits.live.likeVideo(id, want)
+                if (result.isSuccess) pushed[id] = want
                 else {
                     _lastError.value = "YouTube did not take that ${if (want) "like" else "unlike"}. It is kept on this phone."
-                    Timber.w("Like $id=$want failed: ${response.exceptionOrNull()?.message ?: response.getOrNull()?.status}")
+                    Timber.w("Like $id=$want failed: ${result.exceptionOrNull()?.message}")
                 }
             } finally {
                 pushLock.unlock()
@@ -79,7 +78,7 @@ object Likes {
      * copy (an unlike on another device clears the heart here too); a partial one only adds. Songs
      * changed here since the fetch began keep their local state either way.
      */
-    fun syncFrom(ids: Collection<String>, fetchedAt: Long, complete: Boolean) = synchronized(this) {
+    fun syncFrom(ids: Collection<String>, fetchedAt: Long, complete: Boolean): Unit = synchronized(this) {
         val merged = LikeRules.merge(_liked.value, ids, editedAt, fetchedAt, complete)
         if (merged == _liked.value) return
         _liked.value = merged
@@ -103,7 +102,7 @@ object Likes {
      * Songs YouTube says are liked, from a Liked Music page fetched at [fetchedAt]. Added to the
      * local copy, except songs unliked here since that fetch began.
      */
-    fun learn(ids: Collection<String>, fetchedAt: Long = System.currentTimeMillis()) = synchronized(this) {
+    fun learn(ids: Collection<String>, fetchedAt: Long = System.currentTimeMillis()): Unit = synchronized(this) {
         val add = LikeRules.learnable(ids, editedAt, fetchedAt)
         if (add.all { it in _liked.value }) return
         _liked.value = _liked.value + add

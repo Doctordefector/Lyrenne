@@ -74,13 +74,13 @@ import androidx.compose.ui.unit.dp
 import com.lyrenne.android.download.DownloadStatus
 import com.lyrenne.android.download.Downloads
 import com.lyrenne.android.library.Likes
+import com.lyrenne.android.library.YouTubeEdits
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.playback.Track
 import com.lyrenne.android.ui.Catalog
 import com.lyrenne.android.ui.Item
 import com.lyrenne.android.ui.PlaySource
 import com.lyrenne.android.ui.theme.LyrenneTokens
-import com.metrolist.innertube.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -299,7 +299,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
         busy = true
         writes.launch {
             val ok = withContext(Dispatchers.IO) {
-                YouTube.addToPlaylist(id, track.id).getOrNull()?.status?.value?.let { it in 200..299 } == true
+                YouTubeEdits.live.addToPlaylist(id, track.id).isSuccess
             }
             busy = false
             context.say(if (ok) "Added to $title" else "YouTube did not take that. Try again in a moment.")
@@ -342,7 +342,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                     busy = true
                     val title = name.trim()
                     writes.launch {
-                        val id = withContext(Dispatchers.IO) { runCatching { YouTube.createPlaylist(title) }.getOrNull() }
+                        val id = withContext(Dispatchers.IO) { YouTubeEdits.live.createPlaylist(title).getOrNull() }
                         busy = false
                         if (id == null) context.say("YouTube did not create it. Try again in a moment.") else add(id, title)
                     }

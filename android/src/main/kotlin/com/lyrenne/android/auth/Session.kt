@@ -51,6 +51,8 @@ object Session {
                 }.orEmpty()
                 YouTube.visitorData = page["visitorData"]
                     ?: YouTube.visitorData().onFailure { Timber.w("Visitor ID: ${it.message}") }.getOrNull()
+                // Which of the browser's Google accounts this is; the wrong one gets generic content
+                page["SESSION_INDEX"]?.let { YouTube.authUser = it }
                 YouTube.dataSyncId = page["DATASYNC_ID"]?.let { raw ->
                     // The desktop's rule: "id||" keeps the id, "a||b" keeps b
                     if ("||" !in raw) raw else raw.substringBefore("||").takeIf { raw.endsWith("||") } ?: raw.substringAfter("||")
@@ -121,10 +123,11 @@ object Session {
         _expired.value = false
         YouTube.visitorData = null
         YouTube.dataSyncId = null
+        YouTube.authUser = "0"
     }
 
     /**
-     * visitorData, DATASYNC_ID and LOGGED_IN from music.youtube.com's ytcfg, loaded with the cookie,
+     * visitorData, DATASYNC_ID, SESSION_INDEX and LOGGED_IN from music.youtube.com's ytcfg, loaded with the cookie,
      * plus the response's Set-Cookie headers joined by newlines under "setCookies".
      */
     private fun pageConfig(cookie: String): Map<String, String> = try {
@@ -143,6 +146,7 @@ object Session {
         buildMap {
             put("setCookies", setCookies.joinToString("\n"))
             Regex(""""LOGGED_IN"\s*:\s*(true|false)""").find(html)?.let { put("LOGGED_IN", it.groupValues[1]) }
+            Regex(""""SESSION_INDEX"\s*:\s*"?(\d+)""").find(html)?.let { put("SESSION_INDEX", it.groupValues[1]) }
             Regex(""""visitorData"\s*:\s*"([^"]+)"""").find(html)?.let { put("visitorData", it.groupValues[1]) }
             Regex(""""DATASYNC_ID"\s*:\s*"([^"]+)"""").find(html)?.let { put("DATASYNC_ID", it.groupValues[1]) }
         }

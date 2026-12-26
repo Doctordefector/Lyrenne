@@ -77,6 +77,8 @@ import com.lyrenne.android.ui.theme.animatedTint
 import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.theme.rememberArtHues
 import com.metrolist.innertube.YouTube
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.time.LocalTime
 
@@ -132,6 +134,17 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpe
             // Buttons on a slim row of their own, so the greeting always has the full width
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = LyrenneTokens.gutter, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    // Mix is a button here, not a card: Home belongs to the music (the desktop does the same)
+                    if (signedIn) {
+                        Row(
+                            Modifier.clip(CircleShape).clickable(onClick = onMix).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Mix", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     if (!signedIn) {
                         Text(
                             "Sign in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
@@ -143,6 +156,7 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpe
                 Text(greeting(), style = MaterialTheme.typography.displayMedium)
             }
         }
+        item { com.lyrenne.android.update.UpdateBanner() }
         val h = home
         if (h != null && h.chips.isNotEmpty()) {
             item {
@@ -155,7 +169,6 @@ fun HomeScreen(signedIn: Boolean, onSignIn: () -> Unit, onMix: () -> Unit, onOpe
                 }
             }
         }
-        item { MixCard(signedIn, onMix, onSignIn) }
         when {
             h == null && error != null -> item { Message("Home did not load. ${error.orEmpty()}") }
             h == null -> item { HomeSkeleton() }
@@ -285,11 +298,37 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(query) {
-        if (query.isBlank() || query == searched) { suggestions = emptyList(); return@LaunchedEffect }
-        kotlinx.coroutines.delay(250)   // typing, not a request per letter
-        Catalog.suggestions(query).onSuccess { suggestions = it.take(8) }.onFailure { timber.log.Timber.w("Suggestions failed: ${it.message}") }
+    /** Loads [q]. A cancelled load (the next letter) comes back as a failure and must change nothing. */
+    suspend fun load(q: String, typing: Boolean) {
+        val key = "search:$filter:$q"
+        val found = Catalog.cached<List<Item>>(key)?.let { Result.success(it) } ?: Catalog.search(
+            q,
+            when (filter) {
+                Filter.Songs -> YouTube.SearchFilter.FILTER_SONG
+                Filter.Albums -> YouTube.SearchFilter.FILTER_ALBUM
+                Filter.Artists -> YouTube.SearchFilter.FILTER_ARTIST
+                Filter.Playlists -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
+            },
+        )
+        currentCoroutineContext().ensureActive()
+        found.onSuccess { results = it; Catalog.keep(key, it); status = if (it.isEmpty()) "Nothing found" else null }
+            // While typing, the next letter asks again; what is on screen stays
+            .onFailure { if (!typing) { results = null; status = "Search failed. ${it.message.orEmpty()}" } }
     }
+    // Results and suggestions while typing (desktop issue #38), once the typing pauses: one request
+    // per pause, not per letter, because YouTube blocks bursts of searches
+    LaunchedEffect(query) {
+        if (query.isBlank()) { suggestions = emptyList(); results = null; status = null; searched = ""; return@LaunchedEffect }
+        if (query == searched || query.trim().length < 2) { suggestions = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(300)
+        launch {
+            val found = Catalog.suggestions(query)
+            ensureActive()
+            found.onSuccess { suggestions = it.filterNot { s -> s.equals(query.trim(), ignoreCase = true) }.take(2) }.onFailure { timber.log.Timber.w("Suggestions failed: ${it.message}") }
+        }
+        load(query, typing = true)
+    }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun run(q: String = query) {
         if (q.isBlank()) return
         query = q
@@ -298,19 +337,13 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
         keyboard?.hide()
         com.lyrenne.android.library.SearchHistory.record(q)
         status = null
-        val key = "search:$filter:$q"
-        Catalog.cached<List<Item>>(key)?.let { results = it; if (it.isEmpty()) status = "Nothing found"; return }
-        results = null
-        scope.launch {
-            val f = when (filter) {
-                Filter.Songs -> YouTube.SearchFilter.FILTER_SONG
-                Filter.Albums -> YouTube.SearchFilter.FILTER_ALBUM
-                Filter.Artists -> YouTube.SearchFilter.FILTER_ARTIST
-                Filter.Playlists -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
-            }
-            Catalog.search(q, f).onSuccess { results = it; Catalog.keep(key, it); if (it.isEmpty()) status = "Nothing found" }
-                .onFailure { status = "Search failed. ${it.message.orEmpty()}" }
-        }
+        job?.cancel()
+        job = scope.launch { load(q, typing = false) }
+    }
+    /** A result opened while still typing: that search is worth remembering too. */
+    fun picked() {
+        keyboard?.hide()
+        if (query != searched) { searched = query; suggestions = emptyList(); com.lyrenne.android.library.SearchHistory.record(query) }
     }
     LaunchedEffect(filter) { if (query.isNotBlank()) run() }
     val playing = playingId()
@@ -344,7 +377,6 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
             if (suggestions.isNotEmpty() && query != searched) {
                 items(suggestions) { s -> SuggestionRow(s, onPick = { run(s) }, onFill = { query = "$s " }) }
-                return@LazyColumn
             }
             if (r == null && status == null && recent.isNotEmpty() && query.isBlank()) {
                 item { SectionTitle("Recent searches", Modifier.padding(top = 4.dp, bottom = 4.dp)) }
@@ -355,9 +387,9 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
                 items(r) { item ->
                     when (item) {
                         is Item.Song -> com.lyrenne.android.ui.components.TrackRow(item.track, item.track.id == playing,
-                            onClick = { PlaySource.play(listOf(item.track), 0, "Search") },
+                            onClick = { picked(); PlaySource.play(listOf(item.track), 0, "Search") },
                             trailing = item.track.durationMs.takeIf { it > 0 }?.let(::formatTime))
-                        is Item.Collection -> CollectionRow(item) { onOpen(item) }
+                        is Item.Collection -> CollectionRow(item) { picked(); onOpen(item) }
                     }
                 }
             }
@@ -652,29 +684,6 @@ private fun LibraryGrid(browseId: String, onOpen: (Item.Collection) -> Unit) {
                 val c = l[i]
                 MediaTile(c.title, c.subtitle, c.artUrl, round = c.kind == Item.Kind.Artist, onClick = { onOpen(c) }, width = Dp.Unspecified)
             }
-        }
-    }
-}
-
-/** Home's Mix invitation, under the mood chips. */
-@Composable
-private fun MixCard(signedIn: Boolean, onMix: () -> Unit, onSignIn: () -> Unit) {
-    Row(
-        Modifier.padding(horizontal = LyrenneTokens.gutter).padding(bottom = 24.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock))
-            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer)))
-            .clickable { if (signedIn) onMix() else onSignIn() }
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Make a Mix", style = MaterialTheme.typography.titleLarge)
-            Text(
-                if (signedIn) "Songs you love that need a spin, and some you have never heard" else "Sign in and Lyrenne mixes your favourites with new finds",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

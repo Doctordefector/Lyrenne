@@ -232,7 +232,7 @@ object Downloads {
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val range = DownloadRules.nextChunk(offset, total)
                 val request = Request.Builder().url(DownloadRules.rangedUrl(stream.url, range.first, range.last))
-                    .header("User-Agent", stream.userAgent).build()
+                    .apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
                 http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                     val body = response.body ?: throw IOException("Empty response")
@@ -262,7 +262,7 @@ object Downloads {
         return target
     }
 
-    private fun finish(track: Track, file: File) = synchronized(lock) {
+    private fun finish(track: Track, file: File): Unit = synchronized(lock) {
         if (track.id !in _active.value) { file.delete(); return }   // cancelled while it finished
         val song = DownloadedSong(SavedTrack.of(track), file.absolutePath, file.length(), System.currentTimeMillis())
         _done.value = mapOf(track.id to song) + _done.value
@@ -272,7 +272,7 @@ object Downloads {
     }
 
     /** Changes a queued song's status, only while it is still queued (a cancel wins). */
-    private fun update(id: String, change: (ActiveDownload) -> ActiveDownload) = synchronized(lock) {
+    private fun update(id: String, change: (ActiveDownload) -> ActiveDownload): Unit = synchronized(lock) {
         val a = _active.value[id] ?: return
         _active.value = _active.value + (id to change(a))
     }

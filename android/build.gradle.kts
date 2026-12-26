@@ -12,8 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val lyrenneAndroidVersion = "0.8.2"
-val lyrenneAndroidVersionCode = 15
+val lyrenneAndroidVersion = "0.9.0"
+val lyrenneAndroidVersionCode = 16
 
 // The release key. Updates (Obtainium, the in-app updater) install only over an app signed with
 // the same key, so every release must use this one; never generate a second. It lives outside
@@ -31,6 +31,7 @@ val releaseSigning = (System.getenv("LYRENNE_ANDROID_SIGNING")?.let { file(it) }
 val sharedDesktopSources = listOf(
     "com/lyrenne/desktop/lyrics/LyricsParser.kt",
     "com/lyrenne/desktop/lyrics/KoreanRomanizer.kt",
+    "com/lyrenne/desktop/search/SearchRanking.kt",
 )
 val syncSharedSources = tasks.register<Sync>("syncSharedSources") {
     from(rootProject.file("desktop/src/main/kotlin")) { include(sharedDesktopSources) }
@@ -59,7 +60,8 @@ tasks.register("fetchGlyphSdk") {
 
 android {
     namespace = "com.lyrenne.android"
-    compileSdk = 36
+    // innertubex wants 37; targetSdk below is what changes how Android treats the app
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.lyrenne.android"
@@ -178,7 +180,9 @@ dependencies {
     implementation(libs.brotli)
     implementation(libs.extractor) { exclude(group = "com.google.protobuf") }
     implementation(libs.timber)
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    // Upstream's successor to innertube: everything read, edits, and streams first. Same version as the desktop
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     if (glyphSdk.exists()) implementation(files(glyphSdk))
     // Lyricon: status-bar lyrics on rooted phones (LSPosed). Apache-2.0, ~80 KB, talks to the
@@ -188,6 +192,7 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugaring)
     testImplementation(libs.junit)
+    testImplementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
 }
 
 // GlyphEval over the big stem dataset runs songs in parallel (tools/glyph-eval); only then is

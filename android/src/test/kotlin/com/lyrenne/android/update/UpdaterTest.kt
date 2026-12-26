@@ -17,6 +17,16 @@ class UpdaterTest {
     }
 
     @Test
+    fun laterHidesOnlyThatVersionForThreeDays() {
+        val day = 24 * 60 * 60 * 1000L
+        val snoozed = Updater.snooze("0.9.0", now = 10 * day)
+        assertTrue(Updater.isSnoozed(snoozed, "0.9.0", now = 12 * day))
+        assertFalse(Updater.isSnoozed(snoozed, "0.9.0", now = 13 * day))
+        assertFalse(Updater.isSnoozed(snoozed, "0.9.1", now = 11 * day))
+        assertFalse(Updater.isSnoozed("", "0.9.0", now = 11 * day))
+    }
+
+    @Test
     fun onlyHttpsGithubIsTrusted() {
         Updater.requireTrusted("https://github.com/Doctordefector/Lyrenne-Android/releases/download/v0.2.0/a.apk")
         Updater.requireTrusted("https://objects.githubusercontent.com/github-production-release-asset/x")

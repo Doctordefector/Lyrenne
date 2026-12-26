@@ -21,23 +21,29 @@ import com.lyrenne.android.screens.deck.DeckPresenter
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The one player. Media items carry `lyrenne://song/<videoId>`; the stream is resolved only when
  * ExoPlayer actually opens the item, on its loader thread, so a long queue costs nothing up front.
- * A resolved URL is reused for 30 minutes (YouTube's expire after about 6 hours). A downloaded song
+ * The next song's is found ahead and a found one is kept until near its expiry ([StreamUrls]). A downloaded song
  * never reaches the network: its file wins.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private val resolved = ConcurrentHashMap<String, Pair<ResolvedStream, Long>>()
-    /** Per song, the clients whose URL the player was refused; the next resolve skips them. */
-    private val refused = ConcurrentHashMap<String, Set<String>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val urls = StreamUrls(scope) { id, skip -> StreamResolver.resolve(id, skip) }
+    private var nextLookup: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -46,12 +52,9 @@ class PlaybackService : MediaSessionService() {
             val id = videoIdOf(spec.uri) ?: return@Factory spec
             // A downloaded song plays from the phone wherever it is queued, online or not
             com.lyrenne.android.download.Downloads.fileFor(id)?.let { return@Factory spec.withUri(Uri.fromFile(it)) }
-            val now = System.currentTimeMillis()
-            val stream = resolved[id]?.takeIf { now - it.second < 30 * 60_000 }?.first
-                ?: runBlocking { StreamResolver.resolve(id, refused[id].orEmpty()) }?.also { resolved[id] = it to now }
-                ?: throw IOException("No playable stream for $id")
+            val stream = runBlocking { urls.forPlayer(id).await() } ?: throw IOException("No playable stream for $id")
             // The CDN refuses a URL fetched with another client's User-Agent (HTTP 403)
-            spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(mapOf("User-Agent" to stream.userAgent))
+            spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(stream.headers)
         }
         // Our own decoded audio passes AudioTap on its way to the sink, with its media time, which
         // is what the Glyph lights dance to
@@ -77,10 +80,19 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        // Once this song is buffered, the first seconds of the next one, so Next starts at once
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5 * C.MICROS_PER_SECOND)
         // Applied here as well as by PlayerHub, so playback the system resumes without our UI keeps it
         player.volume = com.lyrenne.android.settings.Prefs.playerVolume.value
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) = recover(player, error)
+            override fun onEvents(p: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                if (events.containsAny(
+                        androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION, androidx.media3.common.Player.EVENT_TIMELINE_CHANGED,
+                        androidx.media3.common.Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                ) lookUpNext(player)
+            }
         })
         com.lyrenne.android.audio.Eq.attach(player)
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
@@ -123,6 +135,19 @@ class PlaybackService : MediaSessionService() {
         com.lyrenne.android.surfaces.SystemSurfaces.start(this)
     }
 
+    /**
+     * Finds the next song's stream while this one plays, so Next does not wait for YouTube (desktop
+     * issue #37). Not at once: skipping through a queue would look every song up.
+     */
+    private fun lookUpNext(player: ExoPlayer) {
+        nextLookup?.cancel()
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).mediaId } ?: return
+        nextLookup = scope.launch {
+            delay(750)
+            if (com.lyrenne.android.download.Downloads.fileFor(next) == null && !com.lyrenne.android.ui.PlaySource.offline()) urls.lookup(next)
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     /**
@@ -137,17 +162,10 @@ class PlaybackService : MediaSessionService() {
             error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
         ) return
         val id = player.currentMediaItem?.mediaId ?: return
-        val stream = resolved.remove(id)?.first ?: return
-        // A refused URL can be the sign-in gone stale; the next resolve checks it again
+        // A refused URL can be the sign-in gone stale; the next lookup checks it again
         com.lyrenne.android.auth.Session.markStale()
-        val skip = refused[id].orEmpty()
-        if (stream.client.isEmpty() || stream.client in skip) {
-            // Already retried: start clean, so the user's own retry asks every client again
-            refused.remove(id)
-            return
-        }
-        refused[id] = skip + stream.client
-        timber.log.Timber.i("Stream $id: player refused ${stream.client} (${error.errorCodeName}), trying the other clients")
+        if (!urls.refused(id)) return
+        timber.log.Timber.i("Stream $id: player refused it (${error.errorCodeName}), asking again")
         player.prepare()
         player.play()
     }
@@ -162,6 +180,7 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        scope.cancel()
         super.onDestroy()
     }
 

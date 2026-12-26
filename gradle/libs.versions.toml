@@ -1,5 +1,5 @@
 [versions]
-androidGradlePlugin = "9.0.0"
+androidGradlePlugin = "9.5.3"
 json = "20261213"
 kotlin = "2.5.0"
 compose = "1.10.4"

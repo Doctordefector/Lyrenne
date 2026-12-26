@@ -14,6 +14,9 @@ class LyrenneApp : Application(), coil3.SingletonImageLoader.Factory {
         Timber.plant(Timber.DebugTree())
         com.lyrenne.android.settings.Prefs.init(this)
         AccountStore.load(this)?.let { YouTube.cookie = it }
+        // Browse as the account whenever there is one. Off, which is innertube's default, Home came
+        // back as the feed every signed-out visitor gets: the same shelves for everybody, every day
+        YouTube.useLoginForBrowse = true
         // Ready before the first song, so the first play does not wait on it
         @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
         kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.lyrenne.android.auth.Session.ensure() }

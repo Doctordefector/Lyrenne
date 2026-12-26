@@ -268,7 +268,9 @@ One stage at a time, each with the old code still behind it until it has shipped
    old stream chain behind `StreamExtraction`, with NewPipeUtils and MetrolistExtractor. Once streams have
    shipped and held up, delete that chain, both of those and `innertube/strategy`.
 
-The `android` branch has its own copy of `innertube/` with calls removed here. Do not copy this folder over it.
+The `android` branch reads, edits and streams through innertubex too, with this same `innertube/`: merge `main` into it
+rather than fixing its copy by hand. Its `StreamExtraction`, `StreamUrls` and `YouTubeEdits` are twins of the desktop's, so
+carry fixes over. It needs `compileSdk` 37 (the library's demand) and AGP 9.5 for that.
 
 ### Build
 - **CI builds with Amazon Corretto 21** (setup-java, all three workflows). It was Temurin until 2.28.0, when a breach of Adoptium's CI (2026-12-24) took their API offline. The JDK is not only a build tool: jlink puts it in every package, so changing it changes what ships. The smoke tests print its vendor (`java: Amazon.com Inc. ...`)
@@ -737,6 +739,16 @@ not in that catalogue at any filter setting. Worth knowing if someone reports it
 itself is not music-specific (`getStreamUrl` uses `ANDROID_VR_NO_AUTH` and takes any audio adaptive
 format), and NewPipeExtractor is already a compiled dependency, so only *discovery* is missing.
 Deemed a mobile-shaped want and deliberately not built.
+
+## Search as you type, originals first (issue #38)
+
+- One search per typing pause (300 ms), and each new one cancels the last. Do not shorten it: YouTube blocks a
+  connection that sends bursts of searches. A cancelled call comes back from `YouTube.*` as an ordinary failure, so
+  `load` checks its own job before touching the screen.
+- A search is remembered only when it is settled: Enter, a suggestion, or opening a result. Never while typing.
+- `search/SearchRanking.kt` puts edits (slowed, remix, karaoke...) under the originals that fit the search, unless
+  the search asks for one. It only ever moves edits down; the rest keeps YouTube's order. The Android app compiles
+  the same file (`sharedDesktopSources`), so it must not import anything of the desktop's.
 
 ## Theming
 

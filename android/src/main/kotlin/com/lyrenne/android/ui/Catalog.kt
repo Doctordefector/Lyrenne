@@ -3,6 +3,7 @@ package com.lyrenne.android.ui
 import androidx.compose.runtime.mutableStateOf
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.playback.Track
+import com.lyrenne.desktop.search.SearchRanking
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.ArtistItem
@@ -104,8 +105,13 @@ object Catalog {
         if (items.isEmpty()) null else Shelf(s.title, items)
     }
 
-    suspend fun home(params: String? = null): Result<Home> = YouTube.home(params = params).map { page ->
-        Home(chips = page.chips.orEmpty(), shelves = shelvesOf(page), continuation = page.continuation)
+    suspend fun home(params: String? = null): Result<Home> {
+        // Home is the first thing asked for at launch: without this it raced the session, and went
+        // out before the account's IDs and rotated cookies were in place
+        if (YouTube.cookie != null) com.lyrenne.android.auth.Session.ensure()
+        return YouTube.home(params = params).map { page ->
+            Home(chips = page.chips.orEmpty(), shelves = shelvesOf(page), continuation = page.continuation)
+        }
     }
 
     /** The next page of the home feed, appended under what is already shown. */
@@ -118,7 +124,9 @@ object Catalog {
     }
 
     suspend fun search(query: String, filter: YouTube.SearchFilter): Result<List<Item>> =
-        YouTube.search(query, filter).map { r -> r.items.mapNotNull(::toItem) }
+        YouTube.search(query, filter).map { r ->
+            SearchRanking.results(query, r.items.mapNotNull(::toItem), { it.title }, { "${it.title} ${it.subtitle.orEmpty()}" })
+        }
 
     /**
      * A collection page. A playlist (Liked Music included) is followed to its last page:
@@ -183,7 +191,7 @@ object Catalog {
 
     /** What YouTube would complete a half-typed search to. */
     suspend fun suggestions(query: String): Result<List<String>> =
-        YouTube.searchSuggestions(query).map { it.queries }
+        YouTube.searchSuggestions(query).map { SearchRanking.suggestions(query, it.queries) }
 
     /** A library tab by its browse id (liked playlists, saved albums, followed artists), every page. */
     suspend fun library(browseId: String): Result<List<Item>> = runCatching {

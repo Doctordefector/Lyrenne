@@ -1,5 +1,6 @@
 package com.lyrenne.android.playback
 
+import android.app.PendingIntent
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -103,7 +104,12 @@ class PlaybackService : MediaSessionService() {
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
-        }).build()
+        }).apply {
+            // What a tap on the system's media player opens; without it the tap does nothing
+            packageManager.getLaunchIntentForPackage(packageName)?.let {
+                setSessionActivity(PendingIntent.getActivity(this@PlaybackService, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+        }.build()
         // Our lyre in the notification's corner, not Media3's generic play glyph
         setMediaNotificationProvider(
             androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build().apply {

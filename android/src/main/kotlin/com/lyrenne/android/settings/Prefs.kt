@@ -92,6 +92,9 @@ object Prefs {
     /** A romanized reading under lines in other scripts (on by default, like the desktop). */
     val lyricsRomanize = Pref("lyricsRomanize", true)
 
+    /** Lyrics sources switched off (LyricsSource names, comma separated), so a new one starts on. */
+    val lyricsSourcesOff = Pref("lyricsSourcesOff", "")
+
     // Equalizer
     /** The system equalizer on our own audio session. Off until the listener turns it on. */
     val eqEnabled = Pref("eqEnabled", false)

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AvTimer
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -283,6 +284,11 @@ private fun FullLyrics(now: NowPlaying, onCollapse: () -> Unit, wide: Boolean) {
             }
             val lyrics by com.lyrenne.android.lyrics.LyricsRepository.state.collectAsState()
             var timing by remember { mutableStateOf(false) }
+            now.track?.takeIf { it.id == lyrics.songId && !lyrics.loading }?.let { track ->
+                IconButton(onClick = { com.lyrenne.android.lyrics.LyricsRepository.lookUpAgain(track) }) {
+                    Icon(Icons.Rounded.Refresh, "Look up lyrics again", tint = Lit.copy(alpha = 0.8f))
+                }
+            }
             if (lyrics.synced && !lyrics.lines.isNullOrEmpty()) {
                 IconButton(onClick = { timing = !timing }) {
                     Icon(Icons.Rounded.AvTimer, "Lyrics timing", tint = if (lyrics.offsetMs != 0L || timing) MaterialTheme.colorScheme.primary else Lit.copy(alpha = 0.8f))

@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.History
@@ -37,6 +40,8 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +68,12 @@ import com.lyrenne.android.BuildConfig
 import com.lyrenne.android.R
 import com.lyrenne.android.glyph.GlyphShow
 import com.lyrenne.android.hardware.DeviceProfile
+import com.lyrenne.android.lyrics.LyricsRepository
 import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.components.Art
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import com.lyrenne.android.update.UpdateCard
+import com.lyrenne.desktop.lyrics.LyricsSource
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.AccountInfo
 
@@ -205,6 +212,8 @@ fun SettingsScreen(
                 SwitchRow(Icons.Rounded.Lyrics, "Status bar lyrics", "For rooted phones with the Lyricon module", checked = bar) { Prefs.statusBarLyrics.set(it) }
                 val roman by Prefs.lyricsRomanize.flow.collectAsState()
                 SwitchRow(Icons.Rounded.Translate, "Romanized lyrics", "A Latin reading under lines in Korean, Russian, Greek, Chinese and more", checked = roman) { Prefs.lyricsRomanize.set(it) }
+                val off by Prefs.lyricsSourcesOff.flow.collectAsState()
+                LyricsSources(LyricsRepository.sourcesOn(off))
             }
         }
 
@@ -265,6 +274,39 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("Sign out") } },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Which sources are asked for lyrics, one chip each. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricsSources(on: List<LyricsSource>) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Lyrics sources", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (on.isEmpty()) "All off, so no lyrics are looked up"
+            else "Lyrics that follow each word win, then each line, then plain text",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LyricsSource.entries.forEach { source ->
+                val isOn = source in on
+                FilterChip(
+                    selected = isOn,
+                    onClick = { LyricsRepository.setSource(source, !isOn) },
+                    label = { Text(source.label) },
+                    leadingIcon = if (isOn) {
+                        { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
     }
 }
 

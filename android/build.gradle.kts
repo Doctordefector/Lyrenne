@@ -12,8 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val lyrenneAndroidVersion = "0.9.0"
-val lyrenneAndroidVersionCode = 16
+val lyrenneAndroidVersion = "0.10.0"
+val lyrenneAndroidVersionCode = 17
 
 // The release key. Updates (Obtainium, the in-app updater) install only over an app signed with
 // the same key, so every release must use this one; never generate a second. It lives outside
@@ -30,6 +30,8 @@ val releaseSigning = (System.getenv("LYRENNE_ANDROID_SIGNING")?.let { file(it) }
 // build is untouched. The day this list grows past a handful, move them into a shared module.
 val sharedDesktopSources = listOf(
     "com/lyrenne/desktop/lyrics/LyricsParser.kt",
+    "com/lyrenne/desktop/lyrics/LyricsSource.kt",
+    "com/lyrenne/desktop/lyrics/LyricsCache.kt",
     "com/lyrenne/desktop/lyrics/KoreanRomanizer.kt",
     "com/lyrenne/desktop/search/SearchRanking.kt",
 )

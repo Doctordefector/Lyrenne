@@ -3,7 +3,7 @@
 Lyrenne's own Android app. Not a Metrolist fork: no code, screens, layout or strings from
 upstream's `app/`. It shares only what the desktop already shares (the UI-less innertube, lrclib,
 kugou and betterlyrics modules) plus Lyrenne's own desktop code, file by file
-(`syncSharedSources` in `build.gradle.kts`; today that is `LyricsParser` and `KoreanRomanizer`). Same palette as the
+(`syncSharedSources` in `build.gradle.kts`; today `LyricsParser`, `LyricsSource`, `LyricsCache`, `KoreanRomanizer` and `SearchRanking`). Same palette as the
 desktop: bronze on warm near-black.
 
 The pitch: **the music app for weird hardware.** Phones with lights on the back, handhelds with two
@@ -29,7 +29,7 @@ configure exactly as before.
 | Playback: Media3 ExoPlayer in a MediaSessionService, streams resolved lazily per item (`lyrenne://song/<id>`), same client chain and one-byte check as the desktop | `playback/` |
 | One shared player state for every surface (phone, second screen, lights) | `PlayerHub` |
 | Search and play, sign in through a WebView (cookie kept in plain text, the desktop's rule) | `MainActivity`, `auth/` |
-| Synced lyrics, desktop parser, tap a line to seek | `lyrics/`, `ui/Surfaces.kt` |
+| Synced lyrics, tap a line to seek. Sources, picker, cache and parser are the desktop's; each source can be switched off, and a button in full-screen lyrics looks a song up again | `lyrics/`, `ui/Surfaces.kt` |
 | Wide layout (landscape handheld, tablet, open foldable): search beside a lyrics deck | `MainActivity` |
 | **Second screen**: the deck on a handheld's other display, as a non-focusable Presentation so the game keeps the controller; Activity fallback when the display is taken | `screens/` |
 | **Bottom-screen deck**: pages for lyrics, a big control pad with Lyrenne's own volume (the Thor's bottom-screen gain ignores the volume keys), the queue and a visualizer, under a slim now-playing header. Opens by itself when playback starts on a dual-screen handheld (`deckAutoOpen`, Android 12+, from the service, never an activity launch), and follows the display away and back | `screens/deck/` |
@@ -94,7 +94,7 @@ search suggestions and history, artist sections, lyrics timing, romanization (ta
 10. **Settings parity**: hide explicit, content region and language, proxy, backup and restore,
     the desktop's MetroList import (Move in), several accounts.
 11. **Lyrics, round two**: Japanese kanji readings (needs a dictionary, about 45 MB on desktop),
-    manual lyrics search and editing, the YouTube lyrics and transcript providers.
+    manual lyrics search and editing.
 12. **Listen Together** and **Lyrenne Link** (phone remote for the PC, OBS overlay from the phone).
 13. **Home-screen widget**, Android Auto (a browse tree in the MediaLibraryService).
 

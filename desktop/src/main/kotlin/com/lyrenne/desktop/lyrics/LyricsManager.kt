@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.lyrics
 
+import com.lyrenne.desktop.AppPaths
+import com.lyrenne.desktop.settings.PreferencesManager
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.WatchEndpoint
 import com.metrolist.kugou.KuGou
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
+import java.io.File
 
 data class LyricsState(
     val songId: String? = null,
@@ -23,22 +26,6 @@ data class LyricsState(
     val isManual: Boolean = false,
 )
 
-/** One result offered by a manual lyrics search. */
-data class LyricsCandidate(val source: String, val text: String) {
-    val lines: List<LyricLine>? by lazy { LyricsParser.parse(text) }
-    val isSynced: Boolean get() = lines != null
-    val hasWordTiming: Boolean get() = lines?.any { it.words != null } == true
-
-    /** The first couple of sung lines, for telling results apart in the picker. */
-    val preview: String by lazy {
-        (lines?.map { it.text } ?: text.lines())
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(2)
-            .joinToString(" / ")
-    }
-}
-
 object LyricsManager {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var fetchJob: Job? = null
@@ -50,9 +37,20 @@ object LyricsManager {
     private const val SEARCH_RESULTS_PER_PROVIDER = 5
     private const val SEARCH_TIMEOUT_MS = 20_000L
 
+    init {
+        LyricsCache.open(File(AppPaths.cacheDir, "lyrics"))
+        scope.launch { LyricsCache.prune() }
+    }
+
+    /** The sources the user has not switched off, in the order they are asked. */
+    private fun enabledSources(): List<LyricsSource> {
+        val off = PreferencesManager.preferences.value.lyricsSourcesOff
+        return LyricsSource.entries.filter { it.name !in off }
+    }
+
     /**
-     * Fetches lyrics for a song through the provider chain, unless the user already chose lyrics
-     * for it by hand, in which case those are used without touching the network.
+     * Fetches the best lyrics the enabled sources have for a song (see [findBestLyrics]). Lyrics
+     * the user chose by hand, or that an earlier lookup found, are used without touching the network.
      */
     fun fetchLyrics(songId: String, title: String, artist: String, durationSec: Int, album: String? = null) {
         // Don't re-fetch if we already have lyrics for this song
@@ -68,26 +66,43 @@ object LyricsManager {
                 return@launch
             }
 
+            val sources = enabledSources()
+            LyricsCache.get(songId)?.takeIf { cached -> sources.any { it.label == cached.source } }?.let { cached ->
+                ensureActive()
+                publish(songId, cached, isManual = false)
+                return@launch
+            }
+
             _state.value = LyricsState(songId = songId, isLoading = true)
             Timber.i("Fetching lyrics: title=\"$title\", artist=\"$artist\", duration=${durationSec}s, album=$album")
 
             val effectiveDuration = if (durationSec <= 0) -1 else durationSec
 
-            // Provider chain: BetterLyrics → LrcLib → KuGou → YouTube
-            val result = tryBetterLyrics(title, artist, effectiveDuration, album).unlessNotice()
-                ?: tryLrcLib(title, artist, effectiveDuration, album).unlessNotice()
-                ?: tryKuGou(title, artist, effectiveDuration, album).unlessNotice()
-                ?: tryYouTubeLyrics(songId).unlessNotice()
+            val best = findBestLyrics(
+                sources,
+                onFound = {
+                    // A lookup cancelled by a track change must not write over the next one's state.
+                    ensureActive()
+                    publish(songId, it, isManual = false)
+                },
+            ) { source ->
+                when (source) {
+                    LyricsSource.BETTER_LYRICS -> tryBetterLyrics(title, artist, effectiveDuration, album)
+                    LyricsSource.LRCLIB -> tryLrcLib(title, artist, effectiveDuration, album)
+                    LyricsSource.KUGOU -> tryKuGou(title, artist, effectiveDuration, album)
+                    LyricsSource.YOUTUBE -> tryYouTubeLyrics(songId)
+                }.unlessNotice()?.let { LyricsCandidate(it.second, it.first) }
+            }
 
-            // A lookup cancelled by a track change must not write over the next one's state.
             ensureActive()
-            if (result != null) {
-                publish(songId, LyricsCandidate(result.second, result.first), isManual = false)
+            if (best != null) {
+                // Without a length the match is a guess, too loose to keep.
+                if (effectiveDuration > 0) LyricsCache.put(songId, best)
             } else {
                 Timber.w("No lyrics found for \"$title\" by \"$artist\" from any provider")
                 _state.value = LyricsState(
                     songId = songId,
-                    error = "No lyrics found",
+                    error = if (sources.isEmpty()) "Every lyrics source is off in Settings" else "No lyrics found",
                     isLoading = false
                 )
             }
@@ -111,7 +126,7 @@ object LyricsManager {
     }
 
     /**
-     * Asks every provider at once for [title] and [artist] and returns everything they have,
+     * Asks every enabled source at once for [title] and [artist] and returns everything they have,
      * synced results first. Duration is deliberately not used: someone searching by hand is
      * usually doing it because the automatic, duration-matched lookup already failed.
      */
@@ -125,17 +140,23 @@ object LyricsManager {
                     ?.let { listOf(LyricsCandidate(it.second, it.first)) }
                     .orEmpty()
 
-            val found = listOf(
-                async { single { tryBetterLyrics(title, artist, -1, null) } },
-                async { collectUpTo("LrcLib") { LrcLib.getAllLyrics(title, artist, -1, null, it) } },
-                async { collectUpTo("KuGou") { KuGou.getAllPossibleLyricsOptions(title, artist, -1, null, it) } },
-                async { songId?.let { id -> single { tryYouTubeLyrics(id) } }.orEmpty() },
-            ).awaitAll().flatten()
+            val found = enabledSources().map { source ->
+                async {
+                    when (source) {
+                        LyricsSource.BETTER_LYRICS -> single { tryBetterLyrics(title, artist, -1, null) }
+                        LyricsSource.LRCLIB ->
+                            collectUpTo(source.label) { LrcLib.getAllLyrics(title, artist, -1, null, it) }
+                        LyricsSource.KUGOU ->
+                            collectUpTo(source.label) { KuGou.getAllPossibleLyricsOptions(title, artist, -1, null, it) }
+                        LyricsSource.YOUTUBE -> songId?.let { id -> single { tryYouTubeLyrics(id) } }.orEmpty()
+                    }
+                }
+            }.awaitAll().flatten()
 
             found
                 .filter { it.text.isNotBlank() && !LyricsPlaceholder.isNotice(it.text) }
                 .distinctBy { it.text.trim() }
-                .sortedWith(compareByDescending<LyricsCandidate> { it.hasWordTiming }.thenByDescending { it.isSynced })
+                .sortedByDescending { it.quality }
         }
 
     /**
@@ -196,9 +217,10 @@ object LyricsManager {
     /** Keeps lyrics the user wrote or changed for [songId], like a pick from a search. */
     fun saveEdited(songId: String, text: String) = choose(songId, LyricsCandidate(EDITED_SOURCE, text))
 
-    /** Forgets a hand-picked choice and runs the normal lookup again. */
+    /** Forgets what is kept for the song, a hand-picked choice included, and looks it up again. */
     fun resetToAutomatic(songId: String, title: String, artist: String, durationSec: Int, album: String?) {
         LyricsOverrides.remove(songId)
+        LyricsCache.remove(songId)
         _state.value = LyricsState()
         fetchLyrics(songId, title, artist, durationSec, album)
     }
@@ -213,7 +235,7 @@ object LyricsManager {
                 album = album
             )
             ensureStillWanted()
-            result.getOrNull()?.let { it to "BetterLyrics" }
+            result.getOrNull()?.let { it to LyricsSource.BETTER_LYRICS.label }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -232,7 +254,7 @@ object LyricsManager {
                 album = album
             )
             ensureStillWanted()
-            result.getOrNull()?.let { it to "LrcLib" }
+            result.getOrNull()?.let { it to LyricsSource.LRCLIB.label }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -251,7 +273,7 @@ object LyricsManager {
                 album = album
             )
             ensureStillWanted()
-            result.getOrNull()?.let { it to "KuGou" }
+            result.getOrNull()?.let { it to LyricsSource.KUGOU.label }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -269,7 +291,7 @@ object LyricsManager {
             ensureStillWanted()
             val lyrics = timed?.takeIf { it.isNotBlank() } ?: YouTube.lyrics(endpoint).getOrNull()
             ensureStillWanted()
-            if (!lyrics.isNullOrBlank()) lyrics to "YouTube" else null
+            if (!lyrics.isNullOrBlank()) lyrics to LyricsSource.YOUTUBE.label else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

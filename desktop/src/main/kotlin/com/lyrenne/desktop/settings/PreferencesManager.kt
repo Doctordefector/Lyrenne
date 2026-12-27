@@ -110,6 +110,7 @@ data class AppPreferences(
     val lyricsPosition: LyricsPosition = LyricsPosition.LEFT,
     val lyricsClickToSeek: Boolean = true,
     val lyricsRomanize: Boolean = true,         // reading under lines in other scripts
+    val lyricsSourcesOff: Set<String> = emptySet(), // LyricsSource names; kept as "off" so a new source starts on
     val dockSlots: String = "Lyrics,Queue",     // the two panel buttons pinned on the player dock (DockSlot names)
     // Car / USB export
     val carExportDualMono: Boolean = false,     // fold L+R together for tracks mastered on one side
@@ -231,6 +232,8 @@ object PreferencesManager {
                     } ?: LyricsPosition.LEFT,
                     lyricsClickToSeek = props.getProperty("lyricsClickToSeek")?.toBoolean() ?: true,
                     lyricsRomanize = props.getProperty("lyricsRomanize")?.toBoolean() ?: true,
+                    lyricsSourcesOff = props.getProperty("lyricsSourcesOff")
+                        ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet(),
                     dockSlots = props.getProperty("dockSlots") ?: "Lyrics,Queue",
                     carExportDualMono = props.getProperty("carExportDualMono")?.toBoolean() ?: false,
                     syncPruneBackupDone = props.getProperty("syncPruneBackupDone")?.toBoolean() ?: false,
@@ -322,6 +325,7 @@ object PreferencesManager {
             props.setProperty("lyricsPosition", prefs.lyricsPosition.name)
             props.setProperty("lyricsClickToSeek", prefs.lyricsClickToSeek.toString())
             props.setProperty("lyricsRomanize", prefs.lyricsRomanize.toString())
+            props.setProperty("lyricsSourcesOff", prefs.lyricsSourcesOff.sorted().joinToString(","))
             props.setProperty("dockSlots", prefs.dockSlots)
             props.setProperty("carExportDualMono", prefs.carExportDualMono.toString())
             props.setProperty("syncPruneBackupDone", prefs.syncPruneBackupDone.toString())
@@ -649,6 +653,12 @@ object PreferencesManager {
 
     fun setLyricsRomanize(enabled: Boolean) {
         _preferences.value = _preferences.value.copy(lyricsRomanize = enabled)
+        savePreferences()
+    }
+
+    fun setLyricsSource(source: String, enabled: Boolean) {
+        val off = _preferences.value.lyricsSourcesOff
+        _preferences.value = _preferences.value.copy(lyricsSourcesOff = if (enabled) off - source else off + source)
         savePreferences()
     }
 

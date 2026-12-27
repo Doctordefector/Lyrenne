@@ -236,9 +236,9 @@ fun LyricsPanel(
                                     onClick = { PreferencesManager.setLyricsRomanize(!prefs.lyricsRomanize) }
                                 )
                             }
-                            if (stateIsForThisSong && lyricsState.isManual && currentSong != null) {
+                            if (stateIsForThisSong && !lyricsState.isLoading && currentSong != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Go back to automatic lyrics") },
+                                    text = { Text(if (lyricsState.isManual) "Go back to automatic lyrics" else "Look up again") },
                                     leadingIcon = { Icon(Icons.Default.RestartAlt, null) },
                                     onClick = {
                                         menuOpen = false
@@ -854,7 +854,7 @@ private fun LyricsSearchDialog(
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Asking every provider",
+                            "Asking every source",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

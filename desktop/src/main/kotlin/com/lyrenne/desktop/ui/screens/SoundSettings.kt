@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lyrenne.desktop.Platform
 import com.lyrenne.desktop.media.suppressMediaKeys
+import com.lyrenne.desktop.lyrics.LyricsSource
 import com.lyrenne.desktop.settings.AppPreferences
 import com.lyrenne.desktop.settings.PreferencesManager
 import com.lyrenne.desktop.sound.listenbrainz.ListenBrainzManager
@@ -102,6 +104,43 @@ private fun SponsorBlockCategories(selected: Set<String>) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp)
         )
+    }
+}
+
+/** Which lyrics sources are asked, for the Lyrics group. */
+@OptIn(ExperimentalLayoutApi::class)
+fun LazyListScope.lyricsSourceSettings(preferences: AppPreferences) {
+    item(key = "section:LyricsSources") {
+        val on = LyricsSource.entries.filter { it.name !in preferences.lyricsSourcesOff }
+        SettingsItem(
+            icon = Icons.Default.Lyrics,
+            title = "Lyrics Sources",
+            subtitle = if (on.isEmpty()) "All off: only lyrics you chose or wrote are shown"
+            else "Asking ${on.joinToString { it.label }}. Word by word wins, then line by line, then plain text"
+        ) {
+            if (LocalSettingsFilter.current.isBlank()) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LyricsSource.entries.forEach { source ->
+                        val isOn = source in on
+                        Tip(source.hint) {
+                            FilterChip(
+                                selected = isOn,
+                                onClick = { PreferencesManager.setLyricsSource(source.name, !isOn) },
+                                label = { Text(source.label) },
+                                leadingIcon = if (isOn) {
+                                    { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
+                                } else null,
+                                colors = selectedChipColors()
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

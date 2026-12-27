@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.lyrics
 
+import com.lyrenne.desktop.AppPaths
 import com.lyrenne.desktop.settings.PreferencesManager
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.WatchEndpoint
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
+import java.io.File
 
 data class LyricsState(
     val songId: String? = null,
@@ -24,28 +26,6 @@ data class LyricsState(
     val isManual: Boolean = false,
 )
 
-/** One result offered by a manual lyrics search. */
-data class LyricsCandidate(val source: String, val text: String) {
-    val lines: List<LyricLine>? by lazy { LyricsParser.parse(text) }
-    val isSynced: Boolean get() = lines != null
-    val hasWordTiming: Boolean get() = lines?.any { it.words != null } == true
-    val quality: LyricsQuality
-        get() = when {
-            hasWordTiming -> LyricsQuality.WORDS
-            isSynced -> LyricsQuality.LINES
-            else -> LyricsQuality.PLAIN
-        }
-
-    /** The first couple of sung lines, for telling results apart in the picker. */
-    val preview: String by lazy {
-        (lines?.map { it.text } ?: text.lines())
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(2)
-            .joinToString(" / ")
-    }
-}
-
 object LyricsManager {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var fetchJob: Job? = null
@@ -58,6 +38,7 @@ object LyricsManager {
     private const val SEARCH_TIMEOUT_MS = 20_000L
 
     init {
+        LyricsCache.open(File(AppPaths.cacheDir, "lyrics"))
         scope.launch { LyricsCache.prune() }
     }
 

@@ -1,7 +1,31 @@
 package com.lyrenne.desktop.lyrics
 
+// The Android app compiles this file too (sharedDesktopSources), so nothing of the desktop's here.
+
 /** How well lyrics can follow the song, worst first. */
 enum class LyricsQuality { PLAIN, LINES, WORDS }
+
+/** What one source sent for a song. */
+data class LyricsCandidate(val source: String, val text: String) {
+    val lines: List<LyricLine>? by lazy { LyricsParser.parse(text) }
+    val isSynced: Boolean get() = lines != null
+    val hasWordTiming: Boolean get() = lines?.any { it.words != null } == true
+    val quality: LyricsQuality
+        get() = when {
+            hasWordTiming -> LyricsQuality.WORDS
+            isSynced -> LyricsQuality.LINES
+            else -> LyricsQuality.PLAIN
+        }
+
+    /** The first couple of sung lines, for telling results apart in the picker. */
+    val preview: String by lazy {
+        (lines?.map { it.text } ?: text.lines())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .joinToString(" / ")
+    }
+}
 
 /**
  * Where lyrics come from, in the order they are asked.

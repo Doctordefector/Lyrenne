@@ -581,6 +581,8 @@ fun SettingsScreen(
                     )
                 }
 
+                lyricsSourceSettings(preferences)
+
                 item(key = "group:Library & content") {
                     SettingsGroupHeader("Library & content")
                 }

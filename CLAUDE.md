@@ -86,7 +86,7 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 - Hide explicit content filter (search, home, explore, browse)
 - Quick picks home section (radio seeded from last listen event, setting; hidden when YouTube's feed has its own)
 - Randomize home sections (setting)
-- Lyrics: 4-provider chain (BetterLyrics → LrcLib → KuGou → YouTube, timed when YouTube has them so). BetterLyrics' 401 means the song is not in its cache; anything else needs an API key. YouTube transcripts were a fifth until 2.29: YouTube answers 400 to them. KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
+- Lyrics: 4 sources (BetterLyrics → LrcLib → KuGou → YouTube, timed when YouTube has them so), best timing wins, each can be switched off. See Lyrics sources. BetterLyrics' 401 means the song is not in its cache; anything else needs an API key. YouTube transcripts were a fifth until 2.29: YouTube answers 400 to them. KuGou's instrumental notice ("纯音乐，请欣赏") counts as no lyrics and the chain moves on (`LyricsPlaceholder`)
 - Lyrics customization (text size 12-32pt, alignment left/center/right, click-to-seek toggle)
 - Lyrics timing per song, editing or writing lyrics by hand (LRC or plain, or a loaded .lrc), and romanization under lines in other scripts. See Lyrics: timing, editing, romanization
 - Recognition history (RecognitionHistory table, list on Ready state, play from history)
@@ -163,7 +163,9 @@ Porting Lyrenne (Android YouTube Music client) to desktop using Compose Desktop 
 #### Lyrics
 | File | Purpose |
 |------|---------|
-| lyrics/LyricsManager.kt | Provider chain, manual search across all providers, caching by songId |
+| lyrics/LyricsManager.kt | Automatic lookup, manual search across all sources, the lyrics on screen |
+| lyrics/LyricsSource.kt | The sources, and `findBestLyrics`, which picks between their answers |
+| lyrics/LyricsCache.kt | Lyrics found automatically, one file per song in `cache/lyrics` |
 | lyrics/LyricsParser.kt | Every lyric format the providers send, into timed lines with optional word timing |
 | lyrics/LyricsOverrides.kt | Lyrics picked or edited by hand (`data/lyrics-overrides.json`) and per-song timing (`LyricsOffsets`, `data/lyrics-offsets.json`), both on `PerSongFile` |
 | lyrics/Romanizer.kt | Romanized reading of non-Latin lines: kuromoji for Japanese, `KoreanRomanizer` for Hangul, ICU for the rest |
@@ -1225,6 +1227,22 @@ Two lookup bugs that look like "no lyrics for this song":
 Manual picks are stored as full text in `data/lyrics-overrides.json`, keyed by song id, because no
 provider offers a stable id to refetch the same result. Backups include the file.
 
+## Lyrics sources
+
+Issue #39. `findBestLyrics` asks the sources in order and keeps the best timed answer (words, then
+lines, then plain), stopping once nothing left to ask can beat it (`LyricsSource.best`). Through 2.30.0 the
+first answer won, so plain text from LrcLib hid timed lyrics on KuGou or YouTube.
+
+- Improvements are published as they arrive, so plain lyrics do not wait for a timed version.
+- KuGou matches by keyword and can answer with another song, so a better timed result replaces
+  another only if they share half their words (`sameWords`). YouTube is asked by song id and is trusted.
+- Results are kept in `cache/lyrics`, 90 days timed and 7 plain. Misses are not kept, nor is anything
+  looked up without a duration. "Look up again" in the panel's menu skips the cache.
+- `lyricsSourcesOff` holds the names of the sources switched off, so a new one starts on.
+- **Not usable, checked 2026-12-27:** SimpMusic answers 403, "only available to SimpMusic clients", and
+  posing as one is not an option. Every LyricsPlus server upstream lists was down or disabled. Only
+  BetterLyrics sends word timing.
+
 ## Lyrics: timing, editing, romanization
 
 Matches what upstream Android offers (per-song offset, edit lyrics, romanization), all offline.
@@ -2040,7 +2058,7 @@ It runs before crash reporting takes stderr and never opens a window or claims t
   window opened, linted with `flatpak-builder-lint`.
 
 ## Version Management
-- **Current version**: v2.30.0 (search as you type, originals above their edits, issue #38). Before it v2.29.2 (streamed songs skip at once: the next stream is found ahead and recent ones are kept, issue #37). Before it v2.29.1 (Linux: the volume no longer answers its own echo, which kept 2.5 cores busy from launch until the first song played; system-default audio output leaves VLC's device alone, since ALSA cannot open `""` and went silent after a pause; `pause()` uses `setPause(true)`, because vlcj's `pause()` toggles. Found on a real Deck: an idle check of CPU and memory with a restored, unplayed queue belongs in every Linux test). Before it v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
+- **Current version**: v2.31.0 (best timed lyrics win, found lyrics are kept, sources can be switched off, issue #39). Before it v2.30.0 (search as you type, originals above their edits, issue #38). Before it v2.29.2 (streamed songs skip at once: the next stream is found ahead and recent ones are kept, issue #37). Before it v2.29.1 (Linux: the volume no longer answers its own echo, which kept 2.5 cores busy from launch until the first song played; system-default audio output leaves VLC's device alone, since ALSA cannot open `""` and went silent after a pause; `pause()` uses `setPause(true)`, because vlcj's `pause()` toggles. Found on a real Deck: an idle check of CPU and memory with a restored, unplayed queue belongs in every Linux test). Before it v2.29.0 (everything but covers goes through innertubex, search suggestions read YouTube's new layout, and YouTube's timed lyrics replace its dead transcripts; artist credits no longer pick up commas, play counts or half of "Earth, Wind & Fire"). Before it v2.28.0 (custom playlist covers synced with YouTube, and every library updated). Before it v2.27.7 (a playlist import no longer shows a refused search as "not found": it pauses, retries, and marks the rest "Not checked" with a button to try them again; shared Apple Music playlists keep their name, total and artists). Before it v2.27.6 (any playlist can be deleted or removed from the library, YouTube first and the local row after; playlists gone from YouTube now leave Library). Before it v2.27.5 (Put on YouTube survives leaving the page, every sync logs what YouTube sent). Before it v2.27.4 (Library > New playlist saved an empty name: the field was cleared before the coroutine read it). Before it v2.27.3 (imports go to YouTube by default, Put on YouTube for Lyrenne-only playlists, plain refusal message). Before it v2.27.2 (playlist create/add/rename work again: YouTube refuses `onBehalfOfUser` on them). Before it v2.27.1 (Settings > About > Log: copy or show the log; the playlist import logs where it saved). Before it v2.27.0 (record-style floating player, macOS self-update). Before it v2.26.7; macOS-only prereleases `mac-v2.26.4` and `mac-v2.26.5`; 2.26.6 was never published
 - **One place**: `desktop/build.gradle.kts` → `lyrenneVersion = "X.Y.Z"`. `processResources` expands it into
   `version.properties`, which `AutoUpdater.CURRENT_VERSION` reads. `UpdateSignatureTest` pins that they agree
 

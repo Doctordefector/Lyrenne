@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
@@ -172,7 +173,7 @@ private fun ListenBrainzConnected(username: String?) {
     val status by ListenBrainzManager.status.collectAsState()
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        colors = CardDefaults.cardColors(containerColor = glassTint(MaterialTheme.colorScheme.surfaceContainerHigh))
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

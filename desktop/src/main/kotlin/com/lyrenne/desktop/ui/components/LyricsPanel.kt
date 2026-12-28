@@ -1,5 +1,16 @@
 package com.lyrenne.desktop.ui.components
 
+import kotlin.math.abs
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.animation.core.spring
+import com.lyrenne.desktop.ui.theme.LocalReduceMotion
+import com.lyrenne.desktop.ui.theme.framePause
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,6 +60,7 @@ import com.lyrenne.desktop.playback.knownDurationMs
 import com.lyrenne.desktop.settings.LyricsPosition
 import com.lyrenne.desktop.settings.PreferencesManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,8 +154,8 @@ fun LyricsPanel(
     ) {
         Surface(
             modifier = modifier.fillMaxHeight(),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
@@ -216,7 +228,7 @@ fun LyricsPanel(
                                 Icon(Icons.Default.MoreVert, "More", modifier = Modifier.size(20.dp))
                             }
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        LyMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             val haveLyrics = stateIsForThisSong && lyricsState.lyrics != null
                             DropdownMenuItem(
                                 text = { Text(if (haveLyrics) "Edit lyrics" else "Write lyrics") },
@@ -313,6 +325,7 @@ fun LyricsPanel(
                                 textSize = prefs.lyricsTextSize,
                                 textAlign = textAlign,
                                 romanized = romanized,
+                                focus = prefs.lyricsFocus,
                                 onSeek = if (prefs.lyricsClickToSeek) {
                                     { timestampMs -> player.seekTo((timestampMs - offsetMs).coerceAtLeast(0)) }
                                 } else null
@@ -380,7 +393,7 @@ private fun LyricsTimingMenu(
     onDismiss: () -> Unit,
 ) {
     val currentOffset by rememberUpdatedState(offsetMs)
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    LyMenu(expanded = expanded, onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).width(260.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -483,6 +496,9 @@ private fun LyricsEditDialog(
     )
 }
 
+/** Time between steps of the word highlight: about 30 a second. */
+private const val SMOOTH_FRAME_MS = 33L
+
 /** Index of the line being sung at [positionMs], or -1 before the first one starts. */
 internal fun currentLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
     var idx = -1
@@ -493,7 +509,7 @@ internal fun currentLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
 }
 
 /**
- * The playback position, advanced every frame between the player's own updates.
+ * The playback position, advanced about 30 times a second between the player's own updates.
  *
  * The player reports position about five times a second, which is fine for choosing a line and
  * visibly steppy for lighting up words one at a time. Between reports this extrapolates from the
@@ -512,13 +528,15 @@ internal fun rememberSmoothPosition(reportedMs: Long, isPlaying: Boolean, speed:
                 val elapsedMs = ((now - anchor) / 1_000_000.0 * speed).toLong()
                 smooth.longValue = reportedMs + elapsedMs.coerceIn(0L, 1_000L)
             }
+            // Paced, not every vsync, for the reason Stage is (see rememberStageClock)
+            framePause(SMOOTH_FRAME_MS)
         }
     }
     return smooth
 }
 
 @Composable
-private fun SyncedLyricsView(
+internal fun SyncedLyricsView(
     lines: List<LyricLine>,
     positionMs: Long,
     isPlaying: Boolean,
@@ -526,11 +544,16 @@ private fun SyncedLyricsView(
     textSize: Float = 16f,
     textAlign: TextAlign = TextAlign.Start,
     romanized: Map<String, String> = emptyMap(),
+    focus: Boolean = false,
     onSeek: ((Long) -> Unit)? = null
 ) {
     val currentIndex = remember(positionMs, lines) { currentLineIndex(lines, positionMs) }
 
     val listState = rememberLazyListState()
+    val still = LocalReduceMotion.current
+    // Focus softens the other lines until the pointer is over the lyrics, to read ahead or back
+    val hover = remember { MutableInteractionSource() }
+    val reading by hover.collectIsHoveredAsState()
     // Dimmed once, by colour only. A layer alpha on top used to multiply with these, leaving past
     // lines at 0.18 (1.5:1). 0.65 is the floor that keeps 4.5:1 on the light page (5.1:1).
     val accentColor = MaterialTheme.colorScheme.primary
@@ -541,16 +564,14 @@ private fun SyncedLyricsView(
     // Smooth auto-scroll: keep the current line a little below the top. Item 0 is the spacer.
     LaunchedEffect(currentIndex) {
         if (currentIndex > 0) {
-            listState.animateScrollToItem(
-                index = currentIndex.coerceAtLeast(0),
-                scrollOffset = 0
-            )
+            if (still) listState.scrollToItem(currentIndex) else listState.glideTo(currentIndex)
         }
     }
 
     LazyColumn(
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = if (focus) Modifier.fillMaxSize().hoverable(hover) else Modifier
     ) {
         // Top padding so first lines appear centered
         item { Spacer(Modifier.height(60.dp)) }
@@ -565,6 +586,7 @@ private fun SyncedLyricsView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .softened(if (focus && !reading && currentIndex >= 0) (abs(index - currentIndex) * 0.6f).coerceAtMost(2f) else 0f)
                         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 ) {
                     LyricsLine(
@@ -608,6 +630,19 @@ private fun SyncedLyricsView(
         // Bottom padding for scroll space
         item { Spacer(Modifier.height(300.dp)) }
     }
+}
+
+/** Scrolls to [index] on a spring, so a line change eases in and settles instead of running at one speed. */
+private suspend fun LazyListState.glideTo(index: Int) {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return animateScrollToItem(index)
+    animateScrollBy((item.offset - layoutInfo.viewportStartOffset).toFloat(), spring(dampingRatio = 0.9f, stiffness = 110f))
+}
+
+/** Out of focus by [radius] dp. At 0, once settled, there is no blur layer at all. */
+@Composable
+private fun Modifier.softened(radius: Float): Modifier {
+    val r by animateFloatAsState(radius, tween(350))
+    return if (r < 0.05f) this else blur(r.dp, BlurredEdgeTreatment.Unbounded)
 }
 
 @Composable

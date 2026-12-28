@@ -1,5 +1,10 @@
 package com.lyrenne.desktop.ui.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.lyrenne.desktop.settings.PreferencesManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,7 +59,7 @@ object LyrenneTokens {
 // Contrast ratios below are WCAG 2.x, measured against the colour named in each comment. They are
 // written down because the palette has been retuned twice and the ratios are the only part of it a
 // reviewer cannot judge by eye. Recompute them when a colour moves.
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = LyrenneGoldLight,                // foreground-capable gold, 10.9:1 on the background
     onPrimary = Color(0xFF2A1B06),             // 9.7:1 on primary
     // Containers are DARK in a dark scheme. Filling a whole card with the mid-tone bronze made it
@@ -206,7 +211,7 @@ private val CyprusCopper = Color(0xFFD57800)
 private val CyprusCopperInk = Color(0xFF9A4A00)
 private val CyprusGreen = Color(0xFF4E5B31)
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = CyprusCopperInk,                 // 5.6:1 on the background, 6.2:1 on cards
     onPrimary = Color(0xFFFFFFFF),             // 6.3:1 on primary
     primaryContainer = Color(0xFFFFE3C4),      // copper, lightened for container fills
@@ -389,6 +394,9 @@ fun LyrenneTheme(
     }
 
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val reduceMotion by remember {
+        PreferencesManager.preferences.map { it.reduceMotion }.distinctUntilChanged()
+    }.collectAsState(PreferencesManager.preferences.value.reduceMotion)
 
     MaterialTheme(
         colorScheme = colorScheme,
@@ -398,6 +406,7 @@ fun LyrenneTheme(
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides 40.dp,
             LocalLyrenneExtras provides if (darkTheme) DarkExtras else LightExtras,
+            LocalReduceMotion provides reduceMotion,
             content = content
         )
     }

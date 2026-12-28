@@ -111,6 +111,8 @@ data class AppPreferences(
     val lyricsClickToSeek: Boolean = true,
     val lyricsRomanize: Boolean = true,         // reading under lines in other scripts
     val lyricsSourcesOff: Set<String> = emptySet(), // LyricsSource names; kept as "off" so a new source starts on
+    val lyricsFocus: Boolean = false,           // soften the lines not being sung
+    val reduceMotion: Boolean = false,          // hold the glow, covers and bars still
     val dockSlots: String = "Lyrics,Queue",     // the two panel buttons pinned on the player dock (DockSlot names)
     // Car / USB export
     val carExportDualMono: Boolean = false,     // fold L+R together for tracks mastered on one side
@@ -234,6 +236,8 @@ object PreferencesManager {
                     lyricsRomanize = props.getProperty("lyricsRomanize")?.toBoolean() ?: true,
                     lyricsSourcesOff = props.getProperty("lyricsSourcesOff")
                         ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet(),
+                    lyricsFocus = props.getProperty("lyricsFocus")?.toBoolean() ?: false,
+                    reduceMotion = props.getProperty("reduceMotion")?.toBoolean() ?: false,
                     dockSlots = props.getProperty("dockSlots") ?: "Lyrics,Queue",
                     carExportDualMono = props.getProperty("carExportDualMono")?.toBoolean() ?: false,
                     syncPruneBackupDone = props.getProperty("syncPruneBackupDone")?.toBoolean() ?: false,
@@ -326,6 +330,8 @@ object PreferencesManager {
             props.setProperty("lyricsClickToSeek", prefs.lyricsClickToSeek.toString())
             props.setProperty("lyricsRomanize", prefs.lyricsRomanize.toString())
             props.setProperty("lyricsSourcesOff", prefs.lyricsSourcesOff.sorted().joinToString(","))
+            props.setProperty("lyricsFocus", prefs.lyricsFocus.toString())
+            props.setProperty("reduceMotion", prefs.reduceMotion.toString())
             props.setProperty("dockSlots", prefs.dockSlots)
             props.setProperty("carExportDualMono", prefs.carExportDualMono.toString())
             props.setProperty("syncPruneBackupDone", prefs.syncPruneBackupDone.toString())
@@ -648,6 +654,16 @@ object PreferencesManager {
 
     fun setDockSlots(slots: String) {
         _preferences.value = _preferences.value.copy(dockSlots = slots)
+        savePreferences()
+    }
+
+    fun setLyricsFocus(enabled: Boolean) {
+        _preferences.value = _preferences.value.copy(lyricsFocus = enabled)
+        savePreferences()
+    }
+
+    fun setReduceMotion(enabled: Boolean) {
+        _preferences.value = _preferences.value.copy(reduceMotion = enabled)
         savePreferences()
     }
 

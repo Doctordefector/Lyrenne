@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.components
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,8 +61,8 @@ fun CollapsibleSearchField(query: String, onQueryChange: (String) -> Unit, place
             // A filled pill: the outline only appears on focus.
             shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
+                focusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
                 unfocusedBorderColor = Color.Transparent
             )
         )

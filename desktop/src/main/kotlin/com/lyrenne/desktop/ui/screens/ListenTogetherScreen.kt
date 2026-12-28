@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
@@ -415,7 +416,7 @@ private fun RoomView(
                                             Icon(Icons.Default.MoreVert, "Actions", modifier = Modifier.size(20.dp))
                                         }
                                     }
-                                    DropdownMenu(
+                                    LyMenu(
                                         expanded = showUserMenu,
                                         onDismissRequest = { showUserMenu = false }
                                     ) {

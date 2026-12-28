@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,7 +81,7 @@ fun Modifier.contextMenu(anchor: MenuAnchor): Modifier = pointerInput(anchor) {
 @Composable
 fun AnchoredMenu(anchor: MenuAnchor, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.offset { anchor.at }.size(0.dp)) {
-        DropdownMenu(expanded = anchor.open, onDismissRequest = { anchor.open = false }, content = content)
+        LyMenu(expanded = anchor.open, onDismissRequest = { anchor.open = false }, content = content)
     }
 }
 

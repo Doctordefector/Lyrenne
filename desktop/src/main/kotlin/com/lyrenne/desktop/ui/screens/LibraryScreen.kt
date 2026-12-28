@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.material.icons.outlined.Download
@@ -224,7 +226,7 @@ fun LibraryScreen(
         if (!authState.isLoggedIn) {
             Spacer(Modifier.height(8.dp))
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                colors = CardDefaults.cardColors(containerColor = glassTint(MaterialTheme.colorScheme.surfaceContainerHigh))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -316,7 +318,7 @@ private fun MoreTabs(selected: LibraryTab, counts: Map<LibraryTab, Int>, onSelec
             onClick = { open = true },
             trailingIcon = Icons.Default.ArrowDropDown
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        LyMenu(expanded = open, onDismissRequest = { open = false }) {
             LibraryTab.more.forEach { tab ->
                 DropdownMenuItem(
                     text = { Text(tab.label) },
@@ -362,7 +364,7 @@ private fun SortMenu(
             Text(sort.label)
             Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        LyMenu(expanded = open, onDismissRequest = { open = false }) {
             modes.forEach { mode ->
                 DropdownMenuItem(
                     text = { Text(mode.label) },
@@ -608,7 +610,7 @@ private fun LibraryGridCard(
 ) {
     Card(
         modifier = Modifier.clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = glassTint(MaterialTheme.colorScheme.surfaceVariant))
     ) {
         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (thumbnailUrl != null) {
@@ -915,7 +917,7 @@ private fun PlaylistsTab(
                                     Icon(Icons.Default.MoreVert, "More options")
                                 }
                             }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            LyMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                 com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(playlist, coverEditor) { showMenu = false }
                                 DropdownMenuItem(
                                     text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },

@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.rewind
 
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.animation.AnimatedContent
@@ -341,7 +342,7 @@ private fun Actions(
             LyOutlinedButton(onClick = { saveMenu = true }) {
                 Icon(Icons.Default.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Save card as image")
             }
-            DropdownMenu(saveMenu, onDismissRequest = { saveMenu = false }) {
+            LyMenu(saveMenu, onDismissRequest = { saveMenu = false }) {
                 DropdownMenuItem(text = { Text("Story, 1080 × 1920") }, onClick = { save(RewindExport.Format.STORY) })
                 DropdownMenuItem(text = { Text("Square, 1080 × 1080") }, onClick = { save(RewindExport.Format.SQUARE) })
             }

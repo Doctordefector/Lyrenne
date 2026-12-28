@@ -74,7 +74,8 @@ fun QueueScreen(
 
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 2.dp
     ) {
       Box(Modifier.fillMaxSize()) {
@@ -197,12 +198,7 @@ fun QueueScreen(
                             )
                         }
 
-                        Icon(
-                            Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        com.lyrenne.desktop.ui.components.PlayingBars(MaterialTheme.colorScheme.primary, Modifier.size(24.dp))
                     }
                 }
 

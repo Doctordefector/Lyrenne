@@ -428,8 +428,9 @@ interpolate something; assign a new variable at the top of the script instead.
   loader). Innertube's URLs carry whatever size their list needed, often 60 or 120 px, and were
   stretched over the player, Stage and detail headers. The interceptor rewrites the `=wN-hN` / `=sN`
   suffix on Google's image hosts to the drawn size, rounded up to 120/226/544/800/1200 so the caches
-  share entries. Video stills stay on `mqdefault` (see `squareCropFriendly`): hqdefault is 4:3 with
-  black bars. Media sessions and Discord ask for 544 / 512. Android and iPad do the same.
+  share entries. Video stills use `mqdefault` (see `squareCropFriendly`): hqdefault is 4:3 with
+  black bars. Drawn over 180 px they use `hq720`, the same frame at 1280x720, and go back to
+  `mqdefault` for videos without one (`ArtSizeInterceptorTest`). Media sessions and Discord ask for 544 / 512. Android and iPad do the same.
 - **`-Xmx512m` is set in `build.gradle.kts`.** Without a ceiling the JVM takes a quarter of physical
   RAM (8 GB on a 32 GB machine), GC never has a reason to run, and a measured install sat at 455 MB.
 - **G1 and the JIT are trimmed too** (same `jvmArgs`, so Windows and the Linux packages both get
@@ -450,6 +451,8 @@ interpolate something; assign a new variable at the top of the script instead.
   home rows are **not**, and must not be: Compose throws on duplicate keys, and those lists can
   legitimately hold the same item twice. Library is also the only place with search, sort and
   filter, so that is where the entire benefit is.
+- **The lyrics panel's word highlight is paced at about 30 fps** (`SMOOTH_FRAME_MS`), as Stage is.
+  Stepping it every vsync cost 55% of one core in `LyricsPanelCpuProbe` (`-PstageCpu`), paced 30%.
 - **No FPS cap exists.** Nothing configures Skiko. `FrameLimiter` is only wired into the software
   and Linux OpenGL redrawers; `Direct3DRedrawer`, the Windows default, paces off swap-chain vsync.
   If someone reports 60 Hz on a high-refresh display, check which monitor the window is on before
@@ -775,6 +778,28 @@ Two rules that keep them legible, both learned the hard way:
 
 Every text pairing in both schemes measures at or above 4.5:1. When changing a colour, re-check
 rather than eyeballing it.
+
+### The glow and the glass (2026 facelift)
+
+One glow in the playing cover's hues lies behind the whole window (`PageGlow`, `ui/theme/Glow.kt`), and the rail, side
+panel, dock, rows and cards are tinted glass over it. The glow is already soft, so glass needs no blur: it looks frosted for
+the price of a translucent fill. The same look, with the same numbers, is in the Android and iPad/iPhone apps; the shared spec is
+`design/LYRENNE_LOOK.md` on the `android` branch.
+
+- **`MaterialTheme.surface` is glass inside App** (`glassTint`), so anything painted with it lets the glow through. Things that
+  must be solid (dialogs, menus) sit outside or use another role. New cards: `surfaceVariant` through `glassTint`, never opaque.
+- **Menus are `LyMenu`, not `DropdownMenu`**: the only real blur, of a still picture, taken while the menu is open.
+- **It moves with the music.** `MusicLevel` reads Windows' own level meter for Lyrenne's audio session (one number, no capture);
+  `LevelFollower` measures it against the song's recent average, so quiet and loud masters look alike. Linux and macOS have no
+  meter that cheap and get a slow breath. Unknown level: the same breath.
+- **One clock** (`GlowClock`, `LocalGlowClock`), read in draw only. 66 ms a frame focused, 132 ms unfocused; stopped while paused,
+  minimised, under another app's full screen, behind Stage or Rewind, with Settings > Appearance > Reduce Motion on, and **without a
+  graphics card** (`LocalHasGpu`): on software rendering it cost 28% of a core against 5%. Anything else that moves with the
+  music takes this clock (`PlayingBars`), and loops wait with `framePause` so they share frames.
+- **Keep it a tint.** `PAGE_GLOW_DARK` / `PAGE_GLOW_LIGHT` are 0.40 and 0.10. Text contrast allows 0.74 and 0.17
+  (`GlowContrastTest`), but that looked aggressive and was turned down on request. The lights are dithered, or they show rings.
+- `AppCpuProbe` (`-PstageCpu`, `LYRENNE_PROBE_RENDER=SOFTWARE` for no graphics card) measures scrolling, playing, lyrics and paused in the real
+  App: run it before and after touching any of this. `LookSnapshot` (`-Psnapshots`) renders both themes to `build/snapshots/look/`.
 
 - **The native title bar follows the theme** (`integration/WindowsTitleBar.kt`,
   `DWMWA_USE_IMMERSIVE_DARK_MODE`, issue #24). Windows paints it light unless asked.

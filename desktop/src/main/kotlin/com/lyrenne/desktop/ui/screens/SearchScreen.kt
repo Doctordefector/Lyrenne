@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
 import com.lyrenne.desktop.ui.components.Tip
 import com.metrolist.innertube.pages.SearchSummary
@@ -227,8 +228,8 @@ fun SearchScreen(
             // A filled pill, the one search-field style (Library, playlists, Settings)
             shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
+                focusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -562,7 +563,7 @@ private fun TopResultCard(item: YTItem, player: DesktopPlayer, open: (YTItem) ->
         Surface(
             onClick = { open(item) },
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = glassTint(MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.ui.unit.Constraints
@@ -339,7 +340,7 @@ private fun MenuHeading(text: String) {
 @Composable
 private fun HeadphoneCard(correcting: String?, fitNote: Double?, available: Boolean, onFind: () -> Unit) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = glassTint(MaterialTheme.colorScheme.surfaceContainerHigh),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth()
     ) {

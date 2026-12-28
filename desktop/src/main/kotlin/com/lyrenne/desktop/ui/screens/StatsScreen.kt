@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import com.lyrenne.desktop.ui.components.PillTab
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
 import com.lyrenne.desktop.ui.components.ToolHeader
@@ -330,7 +331,7 @@ private fun HistoryTab(player: DesktopPlayer?) {
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = glassTint(MaterialTheme.colorScheme.surfaceVariant))
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall)
@@ -349,7 +350,7 @@ private fun StatsItemCard(
 ) {
     Card(
         modifier = Modifier.width(160.dp).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = glassTint(MaterialTheme.colorScheme.surfaceVariant))
     ) {
         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (thumbnailUrl != null) {

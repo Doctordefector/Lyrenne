@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.components
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -90,7 +91,7 @@ fun LyOutlinedButton(
     val scheme = MaterialTheme.colorScheme
     val fg = colors?.contentColor ?: scheme.onSurface
     LyButtonFrame(onClick, modifier, enabled, shape, contentPadding, fg,
-        fill = { hovered -> SolidColor(if (hovered) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh) },
+        fill = { hovered -> SolidColor(if (hovered) scheme.surfaceContainerHighest else glassTint(scheme.surfaceContainerHigh)) },
         border = scheme.primary.copy(alpha = 0.35f), iconTint = scheme.primary, content = content)
 }
 
@@ -142,7 +143,7 @@ private fun LyButtonFrame(
 fun <T> LySegmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.height(40.dp).clip(CircleShape).background(scheme.surfaceContainer)
+        modifier.height(40.dp).clip(CircleShape).background(glassTint(scheme.surfaceContainer))
             .border(1.dp, scheme.outlineVariant, CircleShape).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.theme.LyrenneTokens
@@ -267,7 +268,7 @@ private fun MoodChip(
     Surface(
         modifier = modifier.height(48.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = glassTint(MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

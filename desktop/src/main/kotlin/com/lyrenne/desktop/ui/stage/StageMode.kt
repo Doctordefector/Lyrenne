@@ -20,6 +20,12 @@ import com.lyrenne.desktop.rewind.RewindPeriod
  */
 val LocalMainWindowState = staticCompositionLocalOf<WindowState?> { null }
 
+/**
+ * False when Skia is drawing on the processor: no usable graphics card, a virtual machine, a broken
+ * driver. Every moved pixel is then real work, so the glow holds still (28% of a core against 5%).
+ */
+val LocalHasGpu = staticCompositionLocalOf { true }
+
 /** Keyboard shortcut that opens and closes Stage. Listed in CLAUDE.md "Keyboard Shortcuts". */
 val STAGE_SHORTCUT_LABEL: String get() = if (com.lyrenne.desktop.Platform.isMac) "⇧⌘F" else "Ctrl+Shift+F"
 

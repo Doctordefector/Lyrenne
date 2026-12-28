@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.movein
 
+import com.lyrenne.desktop.ui.components.LyMenu
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -555,7 +556,7 @@ private fun AlternativesMenu(index: Int, m: TrackMatch, tint: Color) {
         Tip("Other matches") {
             IconButton(onClick = { open = true }) { Icon(Icons.Default.SwapHoriz, "Other matches", tint = tint) }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        LyMenu(expanded = open, onDismissRequest = { open = false }) {
             m.options.forEach { opt ->
                 DropdownMenuItem(
                     text = {

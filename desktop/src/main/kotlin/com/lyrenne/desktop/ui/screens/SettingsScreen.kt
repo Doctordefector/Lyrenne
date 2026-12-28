@@ -1,5 +1,7 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.theme.glassTint
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.components.Tip
@@ -213,8 +215,8 @@ fun SettingsScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
+                    focusedContainerColor = glassTint(MaterialTheme.colorScheme.surfaceContainer),
                     unfocusedBorderColor = Color.Transparent
                 ),
                 modifier = Modifier.width(260.dp).suppressMediaKeys()
@@ -396,7 +398,7 @@ fun SettingsScreen(
                             " · downloads always take the best stream YouTube offers",
                         onClick = { expanded = true }
                     ) {
-                        DropdownMenu(
+                        LyMenu(
                             expanded = expanded,
                             onDismissRequest = { expanded = false }
                         ) {
@@ -470,7 +472,7 @@ fun SettingsScreen(
                         else "${preferences.crossfadeSec} seconds",
                         onClick = { expanded = true }
                     ) {
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        LyMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             listOf(0, 1, 2, 3, 5, 8, 12).forEach { sec ->
                                 DropdownMenuItem(
                                     text = { Text(if (sec == 0) "Off" else "$sec seconds") },
@@ -536,7 +538,7 @@ fun SettingsScreen(
                         subtitle = preferences.lyricsPosition.name.lowercase().replaceFirstChar { it.uppercase() },
                         onClick = { expanded = true }
                     ) {
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        LyMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             com.lyrenne.desktop.settings.LyricsPosition.entries.forEach { pos ->
                                 DropdownMenuItem(
                                     text = { Text(pos.name.lowercase().replaceFirstChar { it.uppercase() }) },
@@ -581,6 +583,20 @@ fun SettingsScreen(
                     )
                 }
 
+                item {
+                    SettingsItem(
+                        icon = Icons.Default.CenterFocusStrong,
+                        title = "Focus on the Sung Line",
+                        subtitle = "Soften the other lines. Point at the lyrics to read ahead",
+                        trailing = {
+                            Switch(
+                                checked = preferences.lyricsFocus,
+                                onCheckedChange = { PreferencesManager.setLyricsFocus(it) }
+                            )
+                        }
+                    )
+                }
+
                 lyricsSourceSettings(preferences)
 
                 item(key = "group:Library & content") {
@@ -596,7 +612,7 @@ fun SettingsScreen(
                         subtitle = if (preferences.contentCountry == "system") "System default" else preferences.contentCountry,
                         onClick = { expanded = true }
                     ) {
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        LyMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             contentCountries.forEach { (code, name) ->
                                 DropdownMenuItem(
                                     text = { Text(name) },
@@ -622,7 +638,7 @@ fun SettingsScreen(
                         subtitle = if (preferences.contentLanguage == "system") "System default" else preferences.contentLanguage,
                         onClick = { expanded = true }
                     ) {
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        LyMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             contentLanguages.forEach { (code, name) ->
                                 DropdownMenuItem(
                                     text = { Text(name) },
@@ -775,6 +791,20 @@ fun SettingsScreen(
                                 listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK), preferences.themeMode,
                                 label = { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; else -> "Dark" } },
                                 onSelect = { PreferencesManager.setThemeMode(it) }
+                            )
+                        }
+                    )
+                }
+
+                item {
+                    SettingsItem(
+                        icon = Icons.Default.Animation,
+                        title = "Reduce Motion",
+                        subtitle = "Keep the background, covers and lyrics still. Saves some power on older PCs",
+                        trailing = {
+                            Switch(
+                                checked = preferences.reduceMotion,
+                                onCheckedChange = { PreferencesManager.setReduceMotion(it) }
                             )
                         }
                     )

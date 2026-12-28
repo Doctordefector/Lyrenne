@@ -1,5 +1,9 @@
 package com.lyrenne.desktop.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import com.lyrenne.desktop.ui.theme.LocalReduceMotion
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,12 +62,14 @@ fun MediaTile(
     val anchor = rememberMenuAnchor()
 
     Box(if (song != null) modifier.contextMenu(anchor) else modifier) {
+        // The cover leans in under the pointer, inside its own frame
+        val zoom by animateFloatAsState(if (isHovered && !LocalReduceMotion.current) 1.05f else 1f, tween(220))
         Column(
             modifier = Modifier
                 .width(172.dp)
                 .clip(tileShape)
                 .background(
-                    if (isHovered || isFocused) MaterialTheme.colorScheme.surfaceContainerLow
+                    if (isHovered || isFocused) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                     else Color.Transparent
                 )
                 .border(
@@ -85,7 +91,8 @@ fun MediaTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
-                    .clip(if (item is ArtistItem) CircleShape else RoundedCornerShape(LyrenneTokens.artworkRadius)),
+                    .clip(if (item is ArtistItem) CircleShape else RoundedCornerShape(LyrenneTokens.artworkRadius))
+                    .graphicsLayer { scaleX = zoom; scaleY = zoom },
                 contentScale = ContentScale.Crop
             )
             Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp)) {

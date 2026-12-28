@@ -107,7 +107,7 @@ fun TrackRow(
             if (index != null) {
                 Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
                     if (isPlaying) {
-                        Icon(Icons.Default.GraphicEq, "Playing", tint = colors.primary, modifier = Modifier.size(18.dp))
+                        PlayingBars(colors.primary, Modifier.size(18.dp))
                     } else {
                         Text(
                             "$index",
@@ -132,10 +132,7 @@ fun TrackRow(
                                 .background(Color.Black.copy(alpha = 0.45f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Default.GraphicEq, "Playing",
-                                tint = Color.White, modifier = Modifier.size(22.dp)
-                            )
+                            PlayingBars(Color.White, Modifier.size(22.dp))
                         }
                     }
                 }

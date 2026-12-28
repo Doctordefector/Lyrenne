@@ -176,6 +176,12 @@ internal object DemoFixtures {
     private fun <T> flow(owner: Any, name: String): MutableStateFlow<T> =
         owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner) as MutableStateFlow<T>
 
+    /** Stops the song [show] started. */
+    fun pause(player: DesktopPlayer) {
+        val state = flow<PlaybackState>(player, "_state")
+        state.value = state.value.copy(isPlaying = false)
+    }
+
     /** Puts [song] at [positionMs] without a network or VLC. The UI cannot tell the difference. */
     fun show(player: DesktopPlayer, song: SongInfo, positionMs: Long) {
         flow<PlaybackState>(player, "_state").value = PlaybackState(

@@ -120,12 +120,12 @@ fun HistoryPanel(player: DesktopPlayer, modifier: Modifier = Modifier) {
     val currentId by player.select { it.currentSong?.id }
     val scope = rememberCoroutineScope()
     if (recent.isEmpty()) {
-        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text("Songs you play show up here", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    androidx.compose.material3.Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    androidx.compose.material3.Surface(modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
         ScrollbarLazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(recent) { _, song ->
                 TrackRow(song, player, onClick = { scope.launch { player.playSong(song) } }, isPlaying = song.id == currentId)

@@ -527,7 +527,8 @@ private fun runApp(minimized: Boolean = false) {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     androidx.compose.runtime.CompositionLocalProvider(
-                        com.lyrenne.desktop.ui.stage.LocalMainWindowState provides windowState
+                        com.lyrenne.desktop.ui.stage.LocalMainWindowState provides windowState,
+                        com.lyrenne.desktop.ui.stage.LocalHasGpu provides !window.renderApi.name.startsWith("SOFTWARE")
                     ) { App(player = player) }
                 }
             }

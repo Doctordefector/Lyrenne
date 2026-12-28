@@ -1,5 +1,11 @@
 package com.lyrenne.desktop.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import com.lyrenne.desktop.ui.theme.LocalReduceMotion
+import com.lyrenne.desktop.ui.theme.glassTint
+import com.lyrenne.desktop.ui.theme.glass
 import com.lyrenne.desktop.sync.setLiked
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +60,6 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
     panelTab: SidePanelTab? = null,
     onPanelTab: (SidePanelTab) -> Unit = {},
-    artTint: State<Color> = remember { mutableStateOf(Color.Transparent) },
     onArtistClick: (String) -> Unit = {}
 ) {
     // Position is left out: it ticks five times a second, and only the seek bar and the time
@@ -82,22 +87,15 @@ fun MiniPlayer(
         .collectAsState(initial = null)
     val isLiked = dbSong?.liked == 1L
 
-    // A floating dock rather than an edge-to-edge bar: inset from the window, rounded, and washed
-    // with the cover's colour. The wash is read in the draw phase, so a track change only redraws.
+    // A floating dock rather than an edge-to-edge bar: inset from the window, rounded, a pane of
+    // glass over the page's glow, which is where its colour comes from.
     val dockShape = RoundedCornerShape(LyrenneTokens.dockRadius)
     val dockColor = MaterialTheme.colorScheme.surfaceContainer
-    val washAlpha = LocalLyrenneExtras.current.artWashAlpha
     BoxWithConstraints(
         modifier = modifier
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
             .height(LyrenneTokens.playerHeight)
-            .clip(dockShape)
-            .drawBehind {
-                drawRect(dockColor)
-                val tint = artTint.value
-                if (tint.alpha > 0f) drawRect(tint.copy(alpha = tint.alpha * washAlpha))
-            }
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, dockShape)
+            .glass(dockShape, glassTint(dockColor), MaterialTheme.colorScheme.onSurface)
     ) {
         val layout = dockLayout(maxWidth)
         // Three zones, like every desktop player: the track on the left, transport and seek in a
@@ -111,12 +109,11 @@ fun MiniPlayer(
             // ---- Left: art, title/artist (menu on click or right-click), like
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Tip("Song details") {
-                    AsyncImage(
-                        model = squareCropFriendly(song.thumbnailUrl),
-                        contentDescription = "Song details",
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
-                            .clickable { showDetails = true },
-                        contentScale = ContentScale.Crop
+                    val rest by animateFloatAsState(if (state.isPlaying || LocalReduceMotion.current) 1f else 0.9f, tween(400))
+                    FadingCover(
+                        squareCropFriendly(song.thumbnailUrl), "Song details",
+                        Modifier.size(48.dp).graphicsLayer { scaleX = rest; scaleY = rest }
+                            .clip(RoundedCornerShape(8.dp)).clickable { showDetails = true }
                     )
                 }
                 if (showDetails) SongDetailsDialog(song) { showDetails = false }
@@ -225,7 +222,7 @@ fun MiniPlayer(
                             )
                         }
                     }
-                    DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    LyMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                         DockSlot.entries.filter { it !in slots }.forEach { slot ->
                             DropdownMenuItem(
                                 text = { Text(slot.label) },
@@ -254,7 +251,7 @@ fun MiniPlayer(
                         )
                     }
                     // Output devices, listed when opened so a headset plugged in since shows up
-                    DropdownMenu(expanded = outputDevices != null, onDismissRequest = { outputDevices = null }) {
+                    LyMenu(expanded = outputDevices != null, onDismissRequest = { outputDevices = null }) {
                         val chosen = prefs.audioOutputDevice
                         (listOf(DesktopPlayer.OutputDevice("", "System default")) + outputDevices.orEmpty()).forEach { device ->
                             DropdownMenuItem(
@@ -377,7 +374,7 @@ private fun DockSlotButton(slot: DockSlot, position: Int, slots: List<DockSlot>,
             selected = active,
             shortcut = slotShortcut(slot)
         )
-        DropdownMenu(expanded = swapping, onDismissRequest = { swapping = false }) {
+        LyMenu(expanded = swapping, onDismissRequest = { swapping = false }) {
             Text(
                 "Put here instead", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -473,7 +470,7 @@ private fun PlaybackSpeedMenu(
     onDismissRequest: () -> Unit,
     onSpeedSelected: (Float) -> Unit
 ) {
-    DropdownMenu(
+    LyMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest
     ) {
@@ -498,7 +495,7 @@ private fun SleepTimerMenu(
     onMinutesSelected: (Int) -> Unit,
     onEndOfTrack: () -> Unit
 ) {
-    DropdownMenu(
+    LyMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest
     ) {
@@ -639,7 +636,7 @@ private fun ArtistLink(song: com.lyrenne.desktop.playback.SongInfo, onArtistClic
                     }
                 }
         )
-        DropdownMenu(expanded = choices.isNotEmpty(), onDismissRequest = { choices = emptyList() }) {
+        LyMenu(expanded = choices.isNotEmpty(), onDismissRequest = { choices = emptyList() }) {
             choices.forEach { (id, name) ->
                 DropdownMenuItem(
                     text = { Text(name) },

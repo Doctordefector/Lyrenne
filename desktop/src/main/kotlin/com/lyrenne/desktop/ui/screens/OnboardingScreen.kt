@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import com.lyrenne.desktop.ui.theme.selectedChipColors
@@ -593,7 +594,7 @@ private fun ContentStep() {
             TextButton(onClick = { countryOpen = true }) { Text("Change") }
         }
     )
-    DropdownMenu(expanded = countryOpen, onDismissRequest = { countryOpen = false }) {
+    LyMenu(expanded = countryOpen, onDismissRequest = { countryOpen = false }) {
         contentCountries.forEach { (code, name) ->
             DropdownMenuItem(
                 text = { Text(name) },
@@ -622,7 +623,7 @@ private fun ContentStep() {
             TextButton(onClick = { languageOpen = true }) { Text("Change") }
         }
     )
-    DropdownMenu(expanded = languageOpen, onDismissRequest = { languageOpen = false }) {
+    LyMenu(expanded = languageOpen, onDismissRequest = { languageOpen = false }) {
         contentLanguages.forEach { (code, name) ->
             DropdownMenuItem(
                 text = { Text(name) },

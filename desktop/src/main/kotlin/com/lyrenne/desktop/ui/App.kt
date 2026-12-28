@@ -1,5 +1,13 @@
 package com.lyrenne.desktop.ui
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.luminance
+import com.lyrenne.desktop.ui.theme.glassTint
+import com.lyrenne.desktop.ui.theme.rememberGlowClock
+import com.lyrenne.desktop.ui.theme.PageGlow
+import com.lyrenne.desktop.ui.theme.LocalReduceMotion
+import com.lyrenne.desktop.ui.components.fadeInOn
+import com.lyrenne.desktop.ui.components.menuBackdropSource
 import com.lyrenne.desktop.ui.components.SidePanelTab
 import com.lyrenne.desktop.ui.components.SidePanelTabs
 import com.lyrenne.desktop.ui.components.HistoryPanel
@@ -95,6 +103,15 @@ object AppShortcuts {
 
 @Composable
 fun App(player: DesktopPlayer) {
+    // Menus blur whatever is under them, so everything they can open over is one source
+    val backdrop = com.lyrenne.desktop.ui.components.rememberMenuBackdrop()
+    CompositionLocalProvider(com.lyrenne.desktop.ui.components.LocalMenuBackdrop provides backdrop) {
+        Box(Modifier.fillMaxSize().menuBackdropSource(backdrop)) { AppContent(player) }
+    }
+}
+
+@Composable
+private fun AppContent(player: DesktopPlayer) {
     // Read once, not as state: preferences are already loaded by the time App composes, and
     // collecting the flow here would yank a half-finished wizard away the moment it sets the flag.
     var currentAppScreen by remember {
@@ -261,15 +278,31 @@ fun App(player: DesktopPlayer) {
                 onDispose { AppShortcuts.reset() }
             }
 
-            Row(modifier = Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-            ) {
+            // One glow in the playing cover's colours behind everything, moving with the music. The
+            // rail, side panel and dock are tinted glass over it. Read in draw only, so a frame or a
+            // track change redraws and never recomposes.
+            val artUrl by player.select { it.currentSong?.thumbnailUrl }
+            val playing by player.select { it.isPlaying }
+            val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val glowClock = rememberGlowClock(
+                running = playing && com.lyrenne.desktop.ui.stage.LocalHasGpu.current && !LocalReduceMotion.current && !com.lyrenne.desktop.ui.stage.StageMode.isOpen &&
+                    !com.lyrenne.desktop.ui.stage.RewindMode.isOpen && com.lyrenne.desktop.ui.stage.LocalMainWindowState.current?.isMinimized != true,
+                focused = LocalWindowInfo.current.isWindowFocused,
+            )
+            PageGlow(glowClock, com.lyrenne.desktop.ui.stage.rememberStageColors(artUrl, dark),
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+
+            // `surface` is glass in here, which is what every list row and panel is painted with
+            val scheme = MaterialTheme.colorScheme
+            val glass = remember(scheme) { scheme.copy(surface = glassTint(scheme.surface)) }
+            MaterialTheme(glass) { CompositionLocalProvider(com.lyrenne.desktop.ui.components.LocalGlowClock provides glowClock) {
+            Row(modifier = Modifier.fillMaxSize()) {
                 // Side navigation rail
                 NavigationRail(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(LyrenneTokens.navigationRailWidth),
-                    containerColor = LocalLyrenneExtras.current.railColor,
+                    containerColor = glassTint(LocalLyrenneExtras.current.railColor),
                     header = {
                         Spacer(Modifier.height(8.dp))
                         AccountButton(
@@ -362,22 +395,7 @@ fun App(player: DesktopPlayer) {
 
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Main content. The playing cover tints the top of every screen and the player
-                // dock. Read in the draw phase only, so a track change redraws, never recomposes.
-                val artUrl by player.select { it.currentSong?.thumbnailUrl }
-                val artTint = rememberArtTint(artUrl)
-                val washAlpha = LocalLyrenneExtras.current.artWashAlpha
-                Column(modifier = Modifier.fillMaxSize().drawBehind {
-                    val tint = artTint.value
-                    if (tint.alpha > 0f) drawRect(
-                        Brush.verticalGradient(
-                            0f to tint.copy(alpha = tint.alpha * washAlpha),
-                            1f to Color.Transparent,
-                            endY = 340.dp.toPx()
-                        ),
-                        size = size.copy(height = 340.dp.toPx())
-                    )
-                }) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val panelWidth = (maxWidth * 0.32f).coerceIn(280.dp, 420.dp)
                     Row(Modifier.fillMaxSize()) {
@@ -385,7 +403,9 @@ fun App(player: DesktopPlayer) {
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             val currentDetail = detailStack.lastOrNull()
                             val toolBack: (() -> Unit)? = if (detailStack.size > 1) ::navigateBack else null
-                            stateHolder.SaveableStateProvider(detailKeys.lastOrNull() ?: "screen:${currentScreen.name}") {
+                            val page = detailKeys.lastOrNull() ?: "screen:${currentScreen.name}"
+                            Box(Modifier.fillMaxSize().fadeInOn(page)) {
+                            stateHolder.SaveableStateProvider(page) {
                             if (currentDetail != null) {
                                 when (currentDetail) {
                                     is DetailScreen.Album -> AlbumScreen(
@@ -519,6 +539,7 @@ fun App(player: DesktopPlayer) {
                                 }
                             }
                             }
+                            }
 
                             // Overlays the screen rather than sitting in the layout, so no screen
                             // needs to know it exists. Hidden on Settings, which is where it goes.
@@ -570,7 +591,10 @@ fun App(player: DesktopPlayer) {
                         if (open != null) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         // Closed is zero wide, not unsized: the lyrics' slide-out asks for full width,
                         // and an unsized column handed it the whole row, squeezing the page beside it
-                        Column(Modifier.width(if (open != null) panelWidth.coerceAtLeast(340.dp) else 0.dp).fillMaxHeight()) {
+                        Column(
+                            Modifier.width(if (open != null) panelWidth.coerceAtLeast(340.dp) else 0.dp).fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surface)
+                        ) {
                             if (open != null) SidePanelTabs(open, onSelect = { sidePanel = it }, onClose = { sidePanel = null })
                             Box(Modifier.weight(1f)) {
                                 LyricsPanel(
@@ -598,7 +622,6 @@ fun App(player: DesktopPlayer) {
                         modifier = Modifier.fillMaxWidth(),
                         panelTab = sidePanel,
                         onPanelTab = ::togglePanel,
-                        artTint = artTint,
                         onArtistClick = ::navigateToArtist
                     )
                 }
@@ -630,6 +653,8 @@ fun App(player: DesktopPlayer) {
                     }
                 )
             }
+
+            } }
 
             // Stage, Rewind and the Rewind offer, drawn over the whole window.
             com.lyrenne.desktop.ui.stage.StageRewindHost(player)

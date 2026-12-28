@@ -100,12 +100,14 @@ internal class StageClock {
     val time = mutableFloatStateOf(0f)
     /** Playback position in ms, advanced every frame between the player's ~200 ms reports. */
     val position = mutableLongStateOf(0L)
+    /** How strongly the music is playing, 0 to 1 (see MusicLevel). */
+    val energy = mutableFloatStateOf(com.lyrenne.desktop.ui.theme.GlowClock.RESTING)
 }
 
 @Composable
-internal fun rememberStageClock(player: DesktopPlayer, running: Boolean, speed: Float): StageClock {
+internal fun rememberStageClock(player: DesktopPlayer, running: Boolean, speed: Float, still: Boolean = false): StageClock {
     val clock = remember { StageClock() }
-    LaunchedEffect(player, running, speed) {
+    LaunchedEffect(player, running, speed, still) {
         var anchorPos = player.state.value.position
         var anchorNanos = System.nanoTime()
         clock.position.longValue = anchorPos
@@ -120,9 +122,11 @@ internal fun rememberStageClock(player: DesktopPlayer, running: Boolean, speed: 
         var lastFrame = -1L
         while (true) {
             withFrameNanos { frame ->
-                if (lastFrame > 0) {
+                if (lastFrame > 0 && !still) {
                     // A long gap (window dragged, machine busy) is not a jump in the animation.
                     val dt = ((frame - lastFrame) / 1e9f).coerceIn(0f, 0.1f)
+                    val level = com.lyrenne.desktop.playback.MusicLevel.now() ?: (0.5f + 0.3f * sin(clock.time.floatValue * 0.8f))
+                    clock.energy.floatValue += (level - clock.energy.floatValue) * (dt * 9f).coerceAtMost(1f)
                     clock.time.floatValue += dt
                 }
                 lastFrame = frame
@@ -155,7 +159,7 @@ fun StageScreen(player: DesktopPlayer, onClose: () -> Unit, modifier: Modifier =
     val upNext by player.select { s -> s.queue.getOrNull(s.currentIndex + 1) }
     val prefs by PreferencesManager.preferences.collectAsState()
     val minimized = windowState?.isMinimized == true
-    val clock = rememberStageClock(player, running = isPlaying && !minimized, speed = prefs.playbackSpeed)
+    val clock = rememberStageClock(player, running = isPlaying && !minimized, speed = prefs.playbackSpeed, still = prefs.reduceMotion)
 
     val current = song
     val lyricsState by LyricsManager.state.collectAsState()
@@ -253,7 +257,7 @@ internal fun StageView(
                 ) {
                     Column(Modifier.weight(0.42f), horizontalAlignment = Alignment.CenterHorizontally) {
                         val art = min(boxW.value * 0.42f * 0.8f, boxH.value * 0.58f).dp
-                        StageArt(current, art, clock, colors)
+                        StageArt(current, art, clock, colors, isPlaying)
                         Spacer(Modifier.height(28.dp))
                         SongTitle(current, colors, Alignment.CenterHorizontally, titleSize = (art.value / 13f).coerceIn(20f, 34f).sp)
                     }
@@ -270,7 +274,7 @@ internal fun StageView(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 24.dp)) {
-                        StageArt(current, 76.dp, clock, colors)
+                        StageArt(current, 76.dp, clock, colors, isPlaying)
                         Spacer(Modifier.width(16.dp))
                         SongTitle(current, colors, Alignment.Start, titleSize = 20.sp)
                     }
@@ -281,7 +285,7 @@ internal fun StageView(
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
                 }
-                else -> NoLyrics(current, upNext, clock, colors, boxW, boxH)
+                else -> NoLyrics(current, upNext, clock, colors, isPlaying, boxW, boxH)
             }
         }
 
@@ -355,12 +359,14 @@ private fun StageBackground(clock: StageClock, colors: () -> StageColors) {
         val t = clock.time.floatValue
         val w = size.width; val h = size.height
         val reach = max(w, h)
-        val alpha = if (c.dark) BLOB_ALPHA_DARK else BLOB_ALPHA_LIGHT
+        val energy = clock.energy.floatValue
+        // At its loudest this is the strength the contrast test checks
+        val alpha = (if (c.dark) BLOB_ALPHA_DARK else BLOB_ALPHA_LIGHT) * (0.72f + 0.28f * energy)
         BLOBS.forEachIndexed { i, b ->
             val color = c.blobs[i % c.blobs.size]
             val cx = w * (0.5f + b.ax * sin(t * b.sx + b.px))
             val cy = h * (0.5f + b.ay * cos(t * b.sy + b.py))
-            val r = reach * (b.r + 0.05f * sin(t * 0.21f + i))
+            val r = reach * (b.r + 0.05f * sin(t * 0.21f + i) + 0.05f * energy)
             drawCircle(
                 Brush.radialGradient(
                     0f to color.copy(alpha = alpha),
@@ -391,14 +397,15 @@ private val BLOBS = listOf(
 )
 
 @Composable
-private fun StageArt(song: SongInfo, size: Dp, clock: StageClock, colors: StageColors, record: Boolean = false) {
+private fun StageArt(song: SongInfo, size: Dp, clock: StageClock, colors: StageColors, isPlaying: Boolean, record: Boolean = false) {
+    val rest by animateFloatAsState(if (isPlaying || com.lyrenne.desktop.ui.theme.LocalReduceMotion.current) 1f else 0.94f, tween(400), label = "rest")
     val shape = if (record) CircleShape else RoundedCornerShape((size.value / 22f).coerceIn(6f, 18f).dp)
     Box(
         Modifier.size(size)
             // A slow breath while playing: about one percent, one cycle per eight seconds. As a
             // record it turns instead, once every half minute.
             .graphicsLayer {
-                val s = 1f + 0.012f * sin(clock.time.floatValue * 0.8f)
+                val s = rest * (1f + 0.012f * sin(clock.time.floatValue * 0.8f))
                 scaleX = s; scaleY = s
                 if (record) rotationZ = (clock.time.floatValue * 12f) % 360f
                 shadowElevation = (size.value / 14f).coerceAtMost(28f).dp.toPx()
@@ -408,12 +415,7 @@ private fun StageArt(song: SongInfo, size: Dp, clock: StageClock, colors: StageC
             // Opaque, or the layer's shadow shows through while the cover loads.
             .background(StageColors.over(colors.blobs[0].copy(alpha = 0.6f), colors.base))
     ) {
-        AsyncImage(
-            model = squareCropFriendly(song.thumbnailUrl),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        com.lyrenne.desktop.ui.components.FadingCover(squareCropFriendly(song.thumbnailUrl), null, Modifier.fillMaxSize())
         if (record) {
             // The label hole, so it reads as a record rather than a round crop.
             Box(Modifier.align(Alignment.Center).size(size * 0.16f).clip(CircleShape).background(colors.base.copy(alpha = 0.85f)))
@@ -636,7 +638,7 @@ private fun BreathingDots(clock: StageClock, colors: StageColors, size: TextUnit
  * rings breathing out from it, the song, and what is up next.
  */
 @Composable
-private fun NoLyrics(song: SongInfo, upNext: SongInfo?, clock: StageClock, colors: StageColors, maxWidth: Dp, maxHeight: Dp) {
+private fun NoLyrics(song: SongInfo, upNext: SongInfo?, clock: StageClock, colors: StageColors, isPlaying: Boolean, maxWidth: Dp, maxHeight: Dp) {
     // Room is kept for the title, up next and the controls along the bottom edge.
     val art = min(maxWidth.value * 0.42f, (maxHeight.value - 380f) / 1.2f).coerceAtLeast(120f).dp
     Column(
@@ -658,7 +660,7 @@ private fun NoLyrics(song: SongInfo, upNext: SongInfo?, clock: StageClock, color
                     )
                 }
             }
-            StageArt(song, art, clock, colors, record = true)
+            StageArt(song, art, clock, colors, isPlaying, record = true)
         }
         Spacer(Modifier.height(20.dp))
         SongTitle(song, colors, Alignment.CenterHorizontally, titleSize = (art.value / 11f).coerceIn(22f, 40f).sp)

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -160,7 +159,7 @@ fun DetailHeader(
                             Tip("More") {
                                 IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
                             }
-                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            LyMenu(expanded = open, onDismissRequest = { open = false }) {
                                 more { open = false }
                             }
                         }

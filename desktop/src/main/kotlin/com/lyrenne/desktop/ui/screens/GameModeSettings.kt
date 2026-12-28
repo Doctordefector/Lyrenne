@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.ui.components.LyMenu
 import com.lyrenne.desktop.ui.components.LyButton
 import com.lyrenne.desktop.ui.components.LyOutlinedButton
 import androidx.compose.foundation.background
@@ -168,7 +169,7 @@ fun LazyListScope.gameModeSettings(prefs: GameModePrefs) {
                                 Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Icon(Icons.Default.ArrowDropDown, null)
                             }
-                            DropdownMenu(open, onDismissRequest = { open = false }) {
+                            LyMenu(open, onDismissRequest = { open = false }) {
                                 DropdownMenuItem(
                                     text = { Text("The game's screen") },
                                     onClick = {

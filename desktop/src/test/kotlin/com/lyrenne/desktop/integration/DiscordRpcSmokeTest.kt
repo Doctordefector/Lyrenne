@@ -127,6 +127,30 @@ class DiscordRpcSmokeTest {
         )
     }
 
+    /**
+     * Discord counts up from when an update arrived if it carries no start time, so a paused song has
+     * to be sent one, and one that is not reached while paused: that is what holds the bar still.
+     */
+    @Test
+    fun `pausing holds the progress bar and resuming moves it again`() = runBlocking {
+        discord = FakeDiscord(pipeName) { _ -> 0 }.also { it.start() }
+        fun now() = System.currentTimeMillis() / 1000
+        state.value = playing("A", positionMs = 60_000)
+        DiscordRPC.startPresenceUpdates(state)
+        val (playStart, playEnd) = discord!!.awaitTimestamps(1)
+        assertTrue("one minute in", now() - playStart in 58..65)
+        assertEquals(180L, playEnd - playStart)
+
+        state.value = state.value.copy(isPlaying = false)
+        val (pauseStart, pauseEnd) = discord!!.awaitTimestamps(2)
+        assertTrue("a start no pause lasts until", pauseStart - now() > 30L * 24 * 60 * 60)
+        assertEquals("the song's length still shows", 180L, pauseEnd - pauseStart)
+
+        state.value = state.value.copy(isPlaying = true)
+        val (resumeStart, _) = discord!!.awaitTimestamps(3)
+        assertTrue("moving again from where it paused", now() - resumeStart in 58..65)
+    }
+
     private companion object {
         const val NEVER = -1L
     }
@@ -140,6 +164,16 @@ class DiscordRpcSmokeTest {
         private val log = Collections.synchronizedList(mutableListOf<String>())
         private val handles = Collections.synchronizedList(mutableListOf<HANDLE>())
         @Volatile private var stopped = false
+
+        private val timestamps = Collections.synchronizedList(mutableListOf<Pair<Long, Long>>())
+
+        /** Start and end, in seconds, of the [n]th update, counted from 1. */
+        fun awaitTimestamps(n: Int): Pair<Long, Long> {
+            val deadline = System.currentTimeMillis() + 3_000
+            while (timestamps.size < n && System.currentTimeMillis() < deadline) Thread.sleep(25)
+            check(timestamps.size >= n) { "only ${timestamps.size} updates carried timestamps: ${events()}" }
+            return timestamps[n - 1]
+        }
 
         fun events(): List<String> = synchronized(log) { log.toList() }
 
@@ -206,6 +240,8 @@ class DiscordRpcSmokeTest {
                     1 -> {
                         val title = Regex(""""details":"([^"]*)"""").find(payload)?.groupValues?.get(1)
                         log += if (title != null) "activity#$n:$title" else "clear#$n"
+                        Regex(""""start":(\d+),"end":(\d+)""").find(payload)?.destructured
+                            ?.let { (start, end) -> timestamps += start.toLong() to end.toLong() }
                         val delay = replyDelayMs(n)
                         if (delay == NEVER) continue
                         Thread.sleep(delay)

@@ -3,6 +3,7 @@ package com.lyrenne.desktop.integration
 import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.PlaybackState
 import com.lyrenne.desktop.playback.SongInfo
+import com.lyrenne.desktop.playback.knownDurationMs
 import com.lyrenne.desktop.settings.PreferencesManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +64,12 @@ object DiscordRPC {
     /** How long Discord gets to answer the handshake, and then each update. */
     private const val HANDSHAKE_TIMEOUT_MS = 5000L
     private const val REPLY_TIMEOUT_MS = 2000L
+
+    /**
+     * How far ahead a paused song is said to start. Discord holds a listening bar at 0:00 until its
+     * start time arrives, so this only has to outlast any pause.
+     */
+    private const val PAUSED_START_AHEAD_S = 365L * 24 * 60 * 60
 
     /** Retry backoff after a failed delivery, doubling from the first to the last. */
     internal var retryFirstMs = 5_000L
@@ -151,8 +158,8 @@ object DiscordRPC {
                     pauseJob?.cancel()
                     val pos = state.position
                     val wall = System.currentTimeMillis()
-                    // Resuming has to re-send too: the paused presence carries no timestamps, so
-                    // without this the progress bar never comes back until the track changes.
+                    // Resuming has to re-send too: the paused presence holds the progress bar still,
+                    // so without this it would not move again until the track changes.
                     val songChanged = song.id != lastSongId || !lastWasPlaying
                     lastWasPlaying = true
                     val expectedPos = lastPosition + (wall - lastPositionWall)
@@ -260,12 +267,16 @@ object DiscordRPC {
                     System.currentTimeMillis() / 1000 - state.position / 1000,
                     state.duration
                 )
-                // The paused view: same track, no timestamps. Timestamps are what make Discord
-                // animate. Leaving them in place while paused would leave a progress bar advancing
-                // through a track that is not moving, which reads worse than showing nothing.
-                // Dropping them freezes the entry, and the small badge says Paused so it is
-                // legible rather than just stalled.
-                else -> setPresence(song, startEpoch = 0L, durationMs = 0L, paused = true)
+                // The paused view: same track, with a start time that never arrives. Leaving the
+                // timestamps out does not stop Discord: it then counts up from when the update
+                // reached it. A song that has not started yet sits at 0:00 of its length, and
+                // the small badge says Paused.
+                else -> setPresence(
+                    song,
+                    System.currentTimeMillis() / 1000 + PAUSED_START_AHEAD_S,
+                    state.duration.takeIf { it > 0 } ?: song.knownDurationMs(),
+                    paused = true
+                )
             }
             deliveryFailed = !delivered
             if (!delivered) retryUntilDelivered(playerState)
@@ -431,18 +442,16 @@ object DiscordRPC {
                     ?.let { escapeJson(it) }
                 val ytUrl = escapeJson("https://music.youtube.com/watch?v=${song.id}")
                 // With an end timestamp Discord renders a progress bar instead of a count-up
-                val timestamps = when {
-                    paused -> null
-                    durationMs > 0 -> """{"start":$startEpoch,"end":${startEpoch + durationMs / 1000}}"""
-                    else -> """{"start":$startEpoch}"""
-                }
+                val timestamps =
+                    if (durationMs > 0) """{"start":$startEpoch,"end":${startEpoch + durationMs / 1000}}"""
+                    else """{"start":$startEpoch}"""
 
                 val activity = buildString {
                     append("""{"cmd":"SET_ACTIVITY","args":{"pid":${ProcessHandle.current().pid()},"activity":{""")
                     append(""""type":2,""") // LISTENING
                     append(""""details":"$title",""")
                     append(""""state":"$artist",""")
-                    if (timestamps != null) append(""""timestamps":$timestamps,""")
+                    append(""""timestamps":$timestamps,""")
                     append(""""assets":{""")
                     if (thumbnailUrl != null) {
                         append(""""large_image":"$thumbnailUrl",""")

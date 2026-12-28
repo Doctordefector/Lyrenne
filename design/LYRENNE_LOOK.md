@@ -82,6 +82,23 @@ is tinted from the current cover:
    bluer than 200 degrees without checking contrast.
 5. Colour changes between songs cross-fade over 600 ms.
 
+### The page glow and glass
+
+The room colour does not stop at the player. One soft glow in the playing cover's hues lies behind the whole app, and
+everything over it is thin glass.
+
+- **Glow:** three wide radial lights (the backdrop blobs' colours) on slow paths, at most 40% over `background`: a tint in the room, not a light show (74% was tried and was too much). No blur, no
+  bitmap. Nothing playing yet: bronze's hue.
+- **Glass:** cards, pills, fields and the rail are their usual container colour at 45%. No outline.
+- **Floating glass** (player card, tab bar) sits over scrolling lists, so it must not be see-through: it paints `background`,
+  then the same glow again at its own place in the window, then its tint at 45% and a 2.5% white sheen from the top. Never a live blur.
+- **It moves with the music:** loudness, measured against the song's own recent average (`LevelFollower`), swells the light's
+  strength and reach and speeds its drift. Unknown loudness: one slow breath every 8 s.
+- **What it may cost:** 15 frames a second behind pages, 30 in the player, on one shared grid with the seek bar and lyrics. None while
+  paused, off screen, behind the open player, in battery saver / Low Power Mode, with animations off, on a low-memory phone, or
+  on a PC without a graphics card.
+- **Text on it stays at 4.5:1 for every hue** (`GlowContrastTest` on desktop and Android). Dim text on floating glass is 80%, not 60%.
+
 ## Type
 
 **Plus Jakarta Sans** (SIL Open Font License, bundled, not downloaded at runtime), variable weight.
@@ -133,7 +150,7 @@ button.
 ## Navigation shell
 
 **Phone portrait:** bottom bar with three tabs: **Home, Search, Library**. Height 64, background
-`surfaceContainerLow` at 94% over content, no top border, labels always shown, selected icon
+floating glass (above), no top border, labels always shown, selected icon
 filled in gold with a `primaryContainer` pill behind it.
 
 **Mini player dock:** floats 8 above the bar, inset 8 from the screen edges, height 64, radius 20,

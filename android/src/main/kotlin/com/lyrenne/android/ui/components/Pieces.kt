@@ -78,7 +78,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: Stri
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Pill(text: String, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer.glass()
     val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Text(
         text,
@@ -140,21 +140,9 @@ fun SongRow(
     }
 }
 
-/** Three gold bars bouncing out of step: "this one is playing". */
+/** Three gold bars moving with the music: "this one is playing". */
 @Composable
-fun Equalizer(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
-    val t = rememberInfiniteTransition(label = "eq")
-    val bars = listOf(520, 380, 450).map { ms ->
-        t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "bar")
-    }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-        bars.forEach { h ->
-            val v by h
-            Box(Modifier.weight(1f).fillMaxHeight().graphicsLayer { scaleY = v; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
-                .clip(RoundedCornerShape(2.dp)).background(color))
-        }
-    }
-}
+fun Equalizer(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) = PlayingBars(color, modifier)
 
 /** A shelf tile: 156 wide, square art (round for artists), two-line title, one-line subtitle. */
 @Composable
@@ -180,7 +168,7 @@ fun MediaTile(title: String, subtitle: String?, artUrl: String?, round: Boolean,
 fun QuickTile(title: String, artUrl: String?, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     Row(
         modifier.height(LyrenneTokens.rowHeight).clip(RoundedCornerShape(LyrenneTokens.radiusCard))
-            .background(MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .background(MaterialTheme.colorScheme.surfaceContainer.glass()).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -200,7 +188,7 @@ fun QuickTile(title: String, artUrl: String?, playing: Boolean, onClick: () -> U
 fun Skeleton(modifier: Modifier) {
     val t = rememberInfiniteTransition(label = "skeleton")
     val a by t.animateFloat(0.5f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-    Box(modifier.clip(RoundedCornerShape(LyrenneTokens.radiusCard)).graphicsLayer { alpha = a }.background(MaterialTheme.colorScheme.surfaceContainerHigh))
+    Box(modifier.clip(RoundedCornerShape(LyrenneTokens.radiusCard)).graphicsLayer { alpha = a }.background(MaterialTheme.colorScheme.surfaceContainerHigh.glass()))
 }
 
 fun formatTime(ms: Long): String {
@@ -217,7 +205,7 @@ fun formatTime(ms: Long): String {
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(colors.surfaceContainer)
+        modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(colors.surfaceContainer.glass())
             .border(1.dp, colors.outlineVariant, CircleShape).padding(4.dp),
     ) {
         val segment = maxWidth / options.size.coerceAtLeast(1)
@@ -263,7 +251,7 @@ fun LyrenneButton(
     val pressed by press.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.96f else 1f, androidx.compose.animation.core.spring(stiffness = 800f), label = "press")
     val fill = if (primary) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(colors.primary, Color(0xFFD2A867)))
-    else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh)
+    else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh.glass())
     Row(
         modifier.height(if (compact) 40.dp else 52.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.45f }

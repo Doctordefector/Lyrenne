@@ -71,6 +71,7 @@ import com.lyrenne.android.hardware.DeviceProfile
 import com.lyrenne.android.lyrics.LyricsRepository
 import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.components.Art
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import com.lyrenne.android.update.UpdateCard
 import com.lyrenne.desktop.lyrics.LyricsSource
@@ -322,7 +323,7 @@ private fun Group(title: String) {
 private fun Card(content: @Composable () -> Unit) {
     Column(
         Modifier.padding(horizontal = LyrenneTokens.gutter).fillMaxWidth()
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer),
+            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer.glass()),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) { content() }
 }

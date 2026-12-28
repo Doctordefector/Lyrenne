@@ -71,7 +71,17 @@ import com.lyrenne.android.ui.screens.HomeScreen
 import com.lyrenne.android.ui.screens.LibraryScreen
 import com.lyrenne.android.ui.screens.SearchScreen
 import com.lyrenne.android.ui.settings.SettingsScreen
+import com.lyrenne.android.ui.components.LocalGlow
+import com.lyrenne.android.ui.components.PAGE_FRAME_MS
+import com.lyrenne.android.ui.components.PLAYER_FRAME_MS
+import com.lyrenne.android.ui.components.PageGlow
+import com.lyrenne.android.ui.components.floatingGlass
+import com.lyrenne.android.ui.components.glass
+import com.lyrenne.android.ui.components.holdStill
+import com.lyrenne.android.ui.components.rememberGlow
+import com.lyrenne.android.ui.components.rememberGlowClock
 import com.lyrenne.android.ui.theme.LyrenneTokens
+import com.lyrenne.android.ui.theme.rememberArtHues
 
 enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     Home("Home", Icons.Rounded.Home, Icons.Outlined.Home),
@@ -134,7 +144,12 @@ fun AppShell(
     var mixOpen by rememberSaveable { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
     var playlistFor by remember { mutableStateOf<com.lyrenne.android.playback.Track?>(null) }
-    val hasTrack = PlayerHub.state.collectAsState().value.track != null
+    // Only what the shell needs: the player reports its position five times a second, and reading
+    // the whole of it here redrew the shell each time
+    val player = PlayerHub.state.collectAsState()
+    val hasTrack by remember { androidx.compose.runtime.derivedStateOf { player.value.track != null } }
+    val playing by remember { androidx.compose.runtime.derivedStateOf { player.value.isPlaying } }
+    val artUrl by remember { androidx.compose.runtime.derivedStateOf { player.value.track?.artUrl } }
     val device by DeviceProfile.current.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // A like YouTube refused is said once, not left in a field nobody reads
@@ -200,11 +215,24 @@ fun AppShell(
     }
     val select: (Tab) -> Unit = { tab = it; stack.clear(); page = null }
 
+    // One clock for everything that moves with the music. The full player covers the page, so the
+    // glow behind it stops being drawn once it is all the way up
+    val sheet = remember { androidx.compose.animation.core.MutableTransitionState(playerOpen && hasTrack) }
+    sheet.targetState = playerOpen && hasTrack
+    val covered = sheet.isIdle && sheet.currentState
+    val glow = rememberGlow(
+        rememberArtHues(artUrl),
+        rememberGlowClock(playing && !holdStill(), if (playerOpen) PLAYER_FRAME_MS else PAGE_FRAME_MS),
+    )
+    val background = MaterialTheme.colorScheme.background
+
     CompositionLocalProvider(
+        LocalGlow provides glow,
         LocalHeaderActions provides headerActions,
         com.lyrenne.android.ui.components.LocalSongMenu provides { menuFor = it },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        PageGlow(glow, background, visible = !covered, Modifier.fillMaxSize())
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             when (shellLayoutFor(maxWidth.value, maxHeight.value)) {
                 ShellLayout.Tablet -> Row(Modifier.fillMaxSize()) {
                     Rail(tab, select)
@@ -227,7 +255,7 @@ fun AppShell(
                 }
             }
             AnimatedVisibility(
-                playerOpen && hasTrack,
+                sheet,
                 enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
                 exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) { it } + fadeOut(),
             ) {
@@ -245,7 +273,8 @@ fun AppShell(
 @Composable
 private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f))
+        Modifier.fillMaxWidth()
+            .floatingGlass(androidx.compose.ui.graphics.RectangleShape, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow.glass())
             .navigationBarsPadding().height(LyrenneTokens.barHeight),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -257,7 +286,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
 @Composable
 private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
     Column(
-        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding().padding(top = 20.dp),
+        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLowest.glass()).statusBarsPadding().padding(top = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

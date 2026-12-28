@@ -71,6 +71,7 @@ import com.lyrenne.android.ui.components.SectionTitle
 import com.lyrenne.android.ui.components.Skeleton
 import com.lyrenne.android.ui.components.SongRow
 import com.lyrenne.android.ui.components.formatTime
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import com.lyrenne.android.ui.theme.TintSurface
 import com.lyrenne.android.ui.theme.animatedTint
@@ -351,7 +352,7 @@ fun SearchScreen(onOpen: (Item.Collection) -> Unit) {
         TitleRow("Search")
         Row(
             Modifier.padding(horizontal = LyrenneTokens.gutter).fillMaxWidth().height(52.dp)
-                .clip(RoundedCornerShape(LyrenneTokens.radiusField)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clip(RoundedCornerShape(LyrenneTokens.radiusField)).background(MaterialTheme.colorScheme.surfaceContainerHigh.glass())
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -456,7 +457,7 @@ fun LibraryScreen(signedIn: Boolean, onSignIn: () -> Unit, onOpen: (Item.Collect
         if (!signedIn) {
             Column(
                 Modifier.padding(LyrenneTokens.gutter).fillMaxWidth().clip(RoundedCornerShape(LyrenneTokens.radiusDock))
-                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer)))
+                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer.glass())))
                     .padding(24.dp)
             ) {
                 Text("Your music, everywhere", style = MaterialTheme.typography.headlineMedium)
@@ -565,11 +566,10 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
     val art = PlaylistCovers.shown(item.id, p?.artUrl ?: item.artUrl, PlaylistCovers.changed.collectAsState().value)
     val hues = rememberArtHues(art)
     val top = animatedTint(hues, TintSurface.Header)
-    val bg = MaterialTheme.colorScheme.background
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomClearance)) {
         if (header) item {
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(top, bg))).statusBarsPadding().padding(top = 24.dp),
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(top, top.copy(alpha = 0f)))).statusBarsPadding().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val round = p?.round ?: (item.kind == Item.Kind.Artist)

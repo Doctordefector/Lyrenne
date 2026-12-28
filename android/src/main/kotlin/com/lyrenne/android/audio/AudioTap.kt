@@ -68,6 +68,10 @@ object AudioTap {
 
     private fun want() { wantedUntil = System.nanoTime() + WANT_NANOS }
 
+    // Loudness alone, for the glow behind the app: no FFT and no classifier, asked for separately
+    private val loud = LoudnessTrack()
+    @Volatile private var loudWantedUntil = 0L
+
     /** What the sink says is audible: media time [posUs] as of [atNanos]. */
     private class Clock(val posUs: Long, val atNanos: Long, val playing: Boolean, val speed: Float)
     @Volatile private var clock: Clock? = null
@@ -90,6 +94,7 @@ object AudioTap {
                     if (idle) { midRing.fill(0f); sideRing.fill(0f); sinceHop = 0; sounds?.reset(); idle = false }
                     read(buffer, presentationTimeUs)
                 } else idle = true
+                if (analysable && System.nanoTime() < loudWantedUntil) measure(buffer, presentationTimeUs)
             }
             return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
@@ -129,10 +134,32 @@ object AudioTap {
         clock = null
         sounds?.reset()
         synchronized(ring) { ring.fill(null) }
+        loud.clear()
     }
 
     internal fun heard(posUs: Long) {
         clock = Clock(posUs, System.nanoTime(), playing, speed)
+    }
+
+    private fun measure(buffer: ByteBuffer, ptsUs: Long) {
+        val b = buffer.duplicate().order(ByteOrder.nativeOrder())
+        val float = encoding == C.ENCODING_PCM_FLOAT
+        val frameBytes = channels * if (float) 4 else 2
+        val start = b.position()
+        loud.push(ptsUs, b.remaining() / frameBytes, sampleRate) { i ->
+            val at = start + i * frameBytes
+            if (float) b.getFloat(at) else b.getShort(at) / 32768f
+        }
+    }
+
+    /**
+     * How strongly the music reaching the speaker is playing, 0 to 1, or null when that is not
+     * known (just after a seek, or audio the phone's own chip decodes). Asking is what keeps it
+     * measured, and it never starts the analysis the lights need.
+     */
+    fun loudness(): Float? {
+        loudWantedUntil = System.nanoTime() + WANT_NANOS
+        return audibleNowUs()?.let(loud::at)
     }
 
     private fun read(buffer: ByteBuffer, ptsUs: Long) {

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.theme.LyrenneTokens
 
 /** The Updates card in Settings: check, download with progress, install. */
@@ -33,7 +34,7 @@ fun UpdateCard() {
     val state by Updater.state.collectAsState()
     Column(
         Modifier.padding(horizontal = LyrenneTokens.gutter).padding(bottom = 12.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer.glass())
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 val LyrenneBronze = Color(0xFFA37C43)
 val LyrenneGold = Color(0xFFE3C089)
 
-private val LyrenneDark = darkColorScheme(
+internal val LyrenneDark = darkColorScheme(
     primary = LyrenneGold,
     onPrimary = Color(0xFF2A1B06),
     primaryContainer = Color(0xFF4A3819),

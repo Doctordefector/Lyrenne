@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lyrenne.android.settings.Prefs
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.theme.LyrenneTokens
 
 /**
@@ -50,7 +51,7 @@ fun UpdateBanner() {
     }
     Column(
         Modifier.padding(horizontal = LyrenneTokens.gutter).padding(bottom = 16.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(RoundedCornerShape(LyrenneTokens.radiusDock)).background(MaterialTheme.colorScheme.surfaceContainer.glass())
             .padding(start = 16.dp, end = if (offered != null) 4.dp else 16.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

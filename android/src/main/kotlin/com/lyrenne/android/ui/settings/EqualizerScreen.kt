@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.lyrenne.android.audio.Eq
 import com.lyrenne.android.audio.EqMath
 import com.lyrenne.android.ui.components.Pill
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.screens.BottomClearance
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import kotlin.math.roundToInt
@@ -231,6 +232,6 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
     Column(
         modifier.padding(horizontal = LyrenneTokens.gutter).fillMaxWidth()
             .clip(RoundedCornerShape(LyrenneTokens.radiusCard))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .background(MaterialTheme.colorScheme.surfaceContainer.glass()),
     ) { content() }
 }

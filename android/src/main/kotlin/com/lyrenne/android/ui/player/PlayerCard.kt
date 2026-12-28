@@ -68,6 +68,10 @@ import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.playback.Repeat
 import com.lyrenne.android.settings.Prefs
 import com.lyrenne.android.ui.components.Art
+import com.lyrenne.android.ui.components.FadingArt
+import com.lyrenne.android.ui.components.PAGE_FRAME_MS
+import com.lyrenne.android.ui.components.floatingGlass
+import com.lyrenne.android.ui.components.glass
 import com.lyrenne.android.ui.components.rememberSmoothPosition
 import com.lyrenne.android.ui.theme.LyrenneTokens
 import com.lyrenne.android.ui.theme.TintSurface
@@ -128,8 +132,7 @@ private fun Card(now: NowPlaying, bg: Color, onOpen: (PlayerTab?) -> Unit, onFol
     Column(
         Modifier.fillMaxWidth()
             .shadow(12.dp, RoundedCornerShape(LyrenneTokens.radiusDock))
-            .clip(RoundedCornerShape(LyrenneTokens.radiusDock))
-            .background(bg)
+            .floatingGlass(RoundedCornerShape(LyrenneTokens.radiusDock), MaterialTheme.colorScheme.background, bg.glass())
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction("Open player") { onOpen(null); true },
@@ -157,11 +160,11 @@ private fun Card(now: NowPlaying, bg: Color, onOpen: (PlayerTab?) -> Unit, onFol
                 .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Art(track.artUrl, Modifier.size(48.dp))
+            FadingArt(track.artUrl, Modifier.size(48.dp), resting = !now.isPlaying)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, color = Lit, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Lit.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             LikeButton(track.id)
         }
@@ -235,7 +238,7 @@ private fun slotIcon(slot: CardSlot, now: NowPlaying): ImageVector = when (slot)
  */
 @Composable
 private fun CardSeek(now: NowPlaying) {
-    val position = rememberSmoothPosition(now)
+    val position = rememberSmoothPosition(now, PAGE_FRAME_MS)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = now.durationMs.coerceAtLeast(1)
     val gold = MaterialTheme.colorScheme.primary
@@ -275,7 +278,7 @@ private fun Ticker(now: NowPlaying, bg: Color, onExpand: () -> Unit, onOpen: () 
     Row(
         Modifier.fillMaxWidth().height(44.dp)
             .graphicsLayer { translationY = pulled; alpha = 1f - (pulled / (size.height * 2)).coerceIn(0f, 0.8f) }
-            .shadow(8.dp, CircleShape).clip(CircleShape).background(bg)
+            .shadow(8.dp, CircleShape).floatingGlass(CircleShape, MaterialTheme.colorScheme.background, bg.glass())
             .semantics { customActions = listOf(CustomAccessibilityAction("Close the song") { onCloseSong(); true }) }
             .clickable(onClickLabel = "Show the player card", onClick = onExpand)
             .pointerInput(Unit) {

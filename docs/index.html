@@ -91,11 +91,11 @@
     <img class="mark" src="images/logo.svg" width="88" height="88" alt="Lyrenne Music Player app icon">
     <h1><span class="scramble-text">Lyrenne</span><span class="sub">YouTube Music for people who game and stream</span></h1>
     <p class="lede">Lyrics over your game, your music on your stream, and hotkeys that work
-        mid-match. Free and open source, for computers, Android, iPad and Steam Deck. No ads, no telemetry.</p>
+        mid-match. Free and open source, for computers, Android, iPhone, iPad and Steam Deck. No ads, no telemetry.</p>
     <a class="lux-frame" href="#download">
         <span class="lux-frame-content">Download</span>
     </a>
-    <div class="hero-meta">Windows &middot; Mac &middot; Linux &middot; Android &middot; iPad &middot; Steam Deck &middot; VR</div>
+    <div class="hero-meta">Windows &middot; Mac &middot; Linux &middot; Android &middot; iPhone &middot; iPad &middot; Steam Deck &middot; VR</div>
     <div class="shot-frame hero-clip">
         <video src="images/demo.mp4" poster="images/game-mode.png" width="1280" height="720" autoplay muted loop playsinline controls
                aria-label="Lyrenne's overlay over a driving scene, with lyrics lighting up word by word, a skip to the next song, then full-window karaoke lyrics"></video>
@@ -107,7 +107,6 @@
     <span id="versions"></span>
     <h2>Pick your device</h2>
     <p class="prose dl-intro">Each button downloads the one file you need.</p>
-    <p class="notice dl-iphone" id="no-iphone" hidden>There is no iPhone version yet. On a computer, an iPad or an Android phone, use the buttons below.</p>
     <div class="cards downloads">
         <article class="card dl-card mine" data-device="windows" data-name="Windows">
             <span class="card-context">Computer</span>
@@ -137,12 +136,12 @@
             <p>Open the file on your phone and allow the install when Android asks. Android 8 or newer.</p>
             <p class="dl-more"><a href="https://github.com/Doctordefector/Lyrenne-Android#readme">What the Android app does</a></p>
         </article>
-        <article class="card dl-card" data-device="ipad" data-name="iPad">
-            <span class="card-context">Tablet</span>
-            <h3>iPad</h3>
-            <div class="dl-buttons"><a class="dl" data-repo="Lyrenne-iPad" data-file="\.ipa$" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/download/v0.6.0/Lyrenne-0.6.0.ipa">Download</a><a class="dl dl-alt" href="ipad/#install">How to install</a></div>
-            <p>Not on the App Store, so you put it on the iPad from a PC with a free Apple ID. The guide takes you through it.</p>
-            <p class="dl-more">iPad only for now. There is no iPhone version.</p>
+        <article class="card dl-card" data-device="ios" data-name="iPhone and iPad">
+            <span class="card-context">Phone and tablet</span>
+            <h3>iPhone and iPad</h3>
+            <div class="dl-buttons"><a class="dl" data-repo="Lyrenne-iPad" data-file="\.ipa$" href="https://github.com/Doctordefector/Lyrenne-iPad/releases/download/v0.8.0/Lyrenne-0.8.0.ipa">Download</a><a class="dl dl-alt" href="ipad/#install">How to install</a></div>
+            <p>Not on the App Store: add it in SideStore, or put it on from a PC with a free Apple ID. The guide takes you through both. iOS 17 or newer.</p>
+            <p class="dl-more">Using SideStore? <button class="dl-copy" type="button" data-copy="https://raw.githubusercontent.com/Doctordefector/Lyrenne-iPad/main/source.json">Copy the source link</button></p>
         </article>
         <article class="card dl-card" data-device="deck" data-name="Steam Deck">
             <span class="card-context">Handheld</span>
@@ -303,7 +302,7 @@ sudo dnf install ./lyrenne-*.x86_64.rpm</code></pre></details>
 scoop install lyrenne</code></pre></details>
         <details><summary>How do updates work?</summary>
             <p>Lyrenne tells you when there is a new version and installs it from Settings. The AppImage, Scoop and
-               sideloaded iPad copies are updated the way you installed them.</p></details>
+               sideloaded iPhone and iPad copies are updated the way you installed them.</p></details>
     </div>
 </section>
 

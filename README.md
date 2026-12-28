@@ -19,7 +19,7 @@ A free, open source YouTube Music player for Windows, macOS and Linux, with no a
 
 [**Download**](https://doctordefector.github.io/Lyrenne/#download) ·
 [Website](https://doctordefector.github.io/Lyrenne/) ·
-[Install](#install) · [Features](#features) · [VR, Steam Deck, iPad](#other-versions) · [Coming from MetroList?](#coming-from-metrolist) · [Troubleshooting](#troubleshooting)
+[Install](#install) · [Features](#features) · [VR, Steam Deck, iPhone, iPad](#other-versions) · [Coming from MetroList?](#coming-from-metrolist) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -49,7 +49,7 @@ A free, open source YouTube Music player for Windows, macOS and Linux, with no a
 | | |
 |---|---|
 | **PC VR** | [Lyrenne VR](https://github.com/Doctordefector/Lyrenne-VR): your music on your wrist in any SteamVR or Virtual Desktop (VDXR) game. Glance to see the song and synced lyrics, point to play, skip or change the volume. |
-| **iPad** | [Lyrenne for iPad](https://github.com/Doctordefector/Lyrenne-iPad): a sideloadable version with synced lyrics. |
+| **iPhone and iPad** | [Lyrenne for iPhone and iPad](https://github.com/Doctordefector/Lyrenne-iPad): a sideloadable version with synced lyrics. |
 | **Steam Deck** | [Lyrenne for Decky](https://github.com/Doctordefector/Lyrenne-Decky): play your music in Game Mode from the Quick Access Menu while you game. |
 
 ## Coming from MetroList?

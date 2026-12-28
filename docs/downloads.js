@@ -33,13 +33,11 @@
     if (!cards) return;
     const ua = navigator.userAgent;
     const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1; // how an iPad introduces itself
-    const device = /iPhone|iPod/.test(ua) ? 'iphone'
-        : /iPad/.test(ua) || touchMac ? 'ipad'
+    const device = /iPhone|iPod|iPad/.test(ua) || touchMac ? 'ios'
         : /Android/.test(ua) ? 'android'
         : /Windows/.test(ua) ? 'windows'
         : /Macintosh/.test(ua) ? 'mac'
         : /Linux|X11/.test(ua) ? 'linux' : null;
-    if (device === 'iphone') document.getElementById('no-iphone').hidden = false;
     const card = cards.querySelector(`[data-device="${device}"]`);
     if (!card) return;
     cards.querySelector('.mine').classList.remove('mine');

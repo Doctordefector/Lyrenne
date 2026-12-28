@@ -299,3 +299,6 @@ footer { border-top: 1px solid var(--line); padding: 2rem 1.5rem; }
     html { scroll-behavior: auto; }
     .fade-in { opacity: 1; transform: none; }
 }
+
+/* A copy button that reads as a link in a line of text */
+.dl-copy { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }

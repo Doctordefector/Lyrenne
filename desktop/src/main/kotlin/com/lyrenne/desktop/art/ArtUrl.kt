@@ -1,6 +1,8 @@
 package com.lyrenne.desktop.art
 
 import coil3.intercept.Interceptor
+import coil3.network.HttpException
+import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.size.pxOrElse
 
@@ -49,6 +51,22 @@ object ArtUrl {
         }
         return url
     }
+
+    private val YTIMG_MQ = Regex("""^https://i\d?\.ytimg\.com/vi(?:_webp)?/([\w-]+)/mqdefault\.(?:jpg|webp)$""")
+
+    /** Height of an mqdefault still, so the most a square crop of one can fill without stretching. */
+    private const val MQ_HEIGHT = 180
+
+    /**
+     * The 1280x720 copy of a music video's still, when [url] is its 320x180 one and it is drawn
+     * larger than that; null otherwise. Same true 16:9 frame, no black bars, but older and
+     * low-resolution videos have none (a 404), so the caller must be ready to go back to [url].
+     */
+    fun sharperStill(url: String, px: Int): String? {
+        if (px <= MQ_HEIGHT) return null
+        val id = YTIMG_MQ.matchEntire(url)?.groupValues?.get(1) ?: return null
+        return "https://i.ytimg.com/vi/$id/hq720.jpg"
+    }
 }
 
 /**
@@ -62,10 +80,19 @@ class ArtSizeInterceptor : Interceptor {
         val url = chain.request.data as? String ?: return chain.proceed()
         val size = chain.size
         val px = maxOf(size.width.pxOrElse { 0 }, size.height.pxOrElse { 0 }).takeIf { it > 0 } ?: UNKNOWN_SIZE_PX
-        val sized = ArtUrl.sized(url, px)
+        val sized = ArtUrl.sized(url, px) ?: url
+        ArtUrl.sharperStill(sized, px)?.takeIf { it !in missing }?.let { still ->
+            val result = chain.withRequest(chain.request.newBuilder().data(still).build()).proceed()
+            if (result !is ErrorResult) return result
+            // Only a real "no such picture" is remembered; offline must not cost the sharp one later
+            if ((result.throwable as? HttpException)?.response?.code == 404) missing += still
+        }
         if (sized == url) return chain.proceed()
         return chain.withRequest(chain.request.newBuilder().data(sized).build()).proceed()
     }
+
+    /** Stills YouTube has no large copy of, so each is asked for once a session. */
+    private val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private companion object {
         /** No size to go by (a request drawn at its own size): a cover big enough for the player. */

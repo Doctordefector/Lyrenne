@@ -37,6 +37,14 @@ class ArtUrlTest {
     }
 
     @Test
+    fun `a video still drawn large asks for the 1280 wide copy`() {
+        val mq = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg", ArtUrl.sharperStill(mq, 400))
+        assertNull(ArtUrl.sharperStill(mq, 48))
+        assertNull(ArtUrl.sharperStill("https://lh3.googleusercontent.com/abc=w800-h800-l90-rj", 800))
+    }
+
+    @Test
     fun `unknown hosts and nulls pass through`() {
         assertNull(ArtUrl.sized(null, 500))
         assertEquals("https://example.com/a=w60-h60", ArtUrl.sized("https://example.com/a=w60-h60", 500))

@@ -54,6 +54,26 @@ fun postureOf(folds: List<Fold>, windowWidthPx: Int, windowHeightPx: Int): Postu
     }
 }
 
+/** The window's fold as the layouts use it: how it is held, and where the hinge is even when flat. */
+data class FoldState(val posture: Posture = Posture.Flat, val hinge: Fold? = null)
+
+/**
+ * Pure: the fold worth laying out around, or an empty state. Only a hinge near the middle counts:
+ * one at the edge (split screen) or a third of the way in (a tri-fold) leaves one side too small
+ * to hold anything.
+ */
+fun foldStateOf(folds: List<Fold>, windowWidthPx: Int, windowHeightPx: Int): FoldState {
+    val central = folds.filter {
+        val size = if (it.horizontal) windowHeightPx else windowWidthPx
+        val middle = if (it.horizontal) (it.top + it.bottom) / 2f else (it.left + it.right) / 2f
+        size > 0 && middle / size in 0.35f..0.65f
+    }
+    return FoldState(
+        postureOf(central, windowWidthPx, windowHeightPx),
+        central.firstOrNull { it.halfOpened } ?: central.firstOrNull(),
+    )
+}
+
 /** Jetpack's layout info, in the window it was measured for, as plain [Fold]s. */
 fun WindowLayoutInfo.folds(): List<Fold> = displayFeatures.filterIsInstance<FoldingFeature>().map {
     Fold(
@@ -67,18 +87,18 @@ fun WindowLayoutInfo.folds(): List<Fold> = displayFeatures.filterIsInstance<Fold
 }
 
 /**
- * The activity's current [Posture], following the hinge as the device is folded and unfolded.
+ * The activity's current [FoldState], following the hinge as the device is folded and unfolded.
  * Collected only while the activity is at least started.
  */
 @Composable
-fun rememberPosture(activity: ComponentActivity): State<Posture> {
+fun rememberFoldState(activity: ComponentActivity): State<FoldState> {
     val flow = remember(activity) {
         WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity)
             .map { info ->
                 val bounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(activity).bounds
-                postureOf(info.folds(), bounds.width(), bounds.height())
+                foldStateOf(info.folds(), bounds.width(), bounds.height())
             }
             .distinctUntilChanged()
     }
-    return flow.collectAsStateWithLifecycle(Posture.Flat)
+    return flow.collectAsStateWithLifecycle(FoldState())
 }

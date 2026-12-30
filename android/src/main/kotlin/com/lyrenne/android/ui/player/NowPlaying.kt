@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lyrenne.android.hardware.Posture
 import com.lyrenne.android.playback.NowPlaying
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.ui.PlaySource
@@ -88,22 +90,28 @@ private val Lit = Color(0xFFECE8E2)
 /**
  * The player. Phone: one column over the moving art backdrop (cover, title, seek, transport, the
  * live lyrics card), lyrics expanding to full screen. [pane] = true is the permanent right pane of
- * the wide layout, without the close chevron.
+ * the wide layout, without the close chevron; [wideLyrics] sizes its full lyrics for a big pane.
+ * [tabletop]: the device is half folded like a laptop, so everything splits at the hinge.
  */
 @Composable
-fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: Boolean = false, startTab: PlayerTab? = null) {
+fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: Boolean = false, startTab: PlayerTab? = null, wideLyrics: Boolean = pane, tabletop: Posture.Tabletop? = null) {
     val now by PlayerHub.state.collectAsState()
     val hues = rememberArtHues(now.track?.artUrl)
     var fullLyrics by rememberSaveable { mutableStateOf(false) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val songMenu = com.lyrenne.android.ui.components.LocalSongMenu.current
-    if (!pane) BackHandler { if (queueOpen) queueOpen = false else if (fullLyrics) fullLyrics = false else onClose() }
+    if (!pane) BackHandler { if (queueOpen) queueOpen = false else if (fullLyrics && tabletop == null) fullLyrics = false else onClose() }
     if (pane) BackHandler(enabled = queueOpen) { queueOpen = false }
     val openMenu = { menuOpen = true }
-    Box(modifier.fillMaxSize().swipeDownToClose(enabled = !pane && !fullLyrics && !queueOpen, onClose)) {
+    // Clipped: the backdrop's glow reaches past its box, and as a pane it washed over the page beside it
+    Box(modifier.fillMaxSize().clipToBounds().swipeDownToClose(enabled = !pane && !fullLyrics && !queueOpen && tabletop == null, onClose)) {
         ArtBackdrop(hues, now.isPlaying, Modifier.fillMaxSize())
         if (menuOpen) PlayerMenuSheet(now.speed, onDismiss = { menuOpen = false }, onQueue = { queueOpen = true }, onSongMenu = { now.track?.let(songMenu) })
+        if (tabletop != null) {
+            TabletopPlayer(now, tabletop, queueOpen, onQueue = { queueOpen = it }, onMenu = openMenu, onClose = onClose)
+            return@Box
+        }
         if (queueOpen) {
             QueueScreen(now, onClose = { queueOpen = false })
             return@Box
@@ -124,7 +132,7 @@ fun NowPlayingScreen(onClose: () -> Unit, modifier: Modifier = Modifier, pane: B
                 }
             } else {
                 AnimatedContent(fullLyrics, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(200)) }, label = "lyrics") { full ->
-                    if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = pane)
+                    if (full) FullLyrics(now, onCollapse = { fullLyrics = false }, wide = wideLyrics)
                     else PlayerColumn(now, pane, onClose, onExpandLyrics = { fullLyrics = true }, onMenu = openMenu, onQueue = { queueOpen = true }, startTab = startTab)
                 }
             }
@@ -145,7 +153,7 @@ private fun PlayerColumn(now: NowPlaying, pane: Boolean, onClose: () -> Unit, on
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!pane) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Lit, modifier = Modifier.size(32.dp)) }
-            }
+            } else Spacer(Modifier.width(48.dp))   // balances the menu button, so the label stays centred
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 val from by PlaySource.label
                 if (from.isNotBlank()) {

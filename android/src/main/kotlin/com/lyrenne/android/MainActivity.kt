@@ -8,9 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.lyrenne.android.auth.AccountStore
 import com.lyrenne.android.auth.SignInActivity
+import com.lyrenne.android.hardware.rememberFoldState
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.screens.SecondScreenActivity
 import com.lyrenne.android.screens.SecondScreenPresentation
@@ -37,7 +39,9 @@ class MainActivity : ComponentActivity() {
         com.lyrenne.android.download.Downloads.resume()
         setContent {
             LyrenneTheme {
+                val fold by rememberFoldState(this)
                 AppShell(
+                    fold = fold,
                     signedIn = signedIn.value,
                     onSignIn = { startActivity(Intent(this, SignInActivity::class.java)) },
                     onSignOut = ::signOut,

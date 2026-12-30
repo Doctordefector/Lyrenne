@@ -158,7 +158,11 @@ art-tinted. Contents: art 44 (radius 6), title (Title M) over artist (Secondary)
 Next on the right. A 2-dp gold progress hairline runs along the bottom edge inside the radius.
 Tap opens Now Playing; swipe left/right skips; swipe up opens Now Playing. Swipe down folds it, down again closes the song. In Now Playing: cover left/right changes songs, down leaves.
 
-**Wide (landscape handheld, unfolded foldable, tablet, iPad):** a slim navigation rail on the left
+**Unfolded foldable:** the phone's pages and bottom bar on the left half, Now Playing as a permanent
+pane on the right, split at the hinge. Half folded on a table: Now Playing full screen, lyrics
+above the hinge, controls below, nothing drawn across it.
+
+**Wide (landscape handheld, tablet, iPad):** a slim navigation rail on the left
 (72 wide) replaces the bottom bar, and Now Playing becomes a permanent right pane at 40% width
 from 840 dp. From 1200 dp the queue is a third column.
 

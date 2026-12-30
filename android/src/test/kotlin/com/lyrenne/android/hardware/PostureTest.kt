@@ -48,4 +48,18 @@ class PostureTest {
         val fold = Fold(halfOpened = true, horizontal = true, left = 0, top = 500, right = 1000, bottom = 500)
         assertEquals(Posture.Flat, postureOf(listOf(fold), 0, 0))
     }
+
+    @Test
+    fun aFlatHingeIsStillKnownSoLayoutsCanSplitAtIt() {
+        val fold = Fold(halfOpened = false, horizontal = false, left = 1086, top = 0, right = 1086, bottom = 2352)
+        assertEquals(FoldState(Posture.Flat, fold), foldStateOf(listOf(fold), 2172, 2352))
+    }
+
+    @Test
+    fun aHingeFarFromTheMiddleIsIgnored() {
+        val edge = Fold(halfOpened = true, horizontal = true, left = 0, top = 0, right = 1000, bottom = 0)
+        val third = Fold(halfOpened = false, horizontal = false, left = 700, top = 0, right = 700, bottom = 1600)
+        assertEquals(FoldState(), foldStateOf(listOf(edge, third), 2100, 1600))
+        assertEquals(FoldState(), foldStateOf(listOf(edge), 0, 0))
+    }
 }

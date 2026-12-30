@@ -54,13 +54,19 @@ configure exactly as before.
 | **Search suggestions and history**: completions while typing, recent searches remembered (hold one to forget it, Clear, or pause history in Settings) | `ui/screens/Screens.kt`, `library/SearchHistory.kt` |
 | **Artist pages**: top songs, then every other section (albums, singles, videos, playlists, fans also like) as shelves | `ui/Catalog.kt` |
 | **Lyrics timing** per song (a quarter second at a time, "0.5 s earlier"), applied where lyrics are published so the deck, Live Update and status bar follow; **romanized lyrics** under Korean, Cyrillic, Greek, Chinese and other lines | `lyrics/LyricsOffsets.kt`, `lyrics/Romanizer.kt` |
-| **Foldable posture** (not wired into screens yet): Flat, Tabletop, Book from Jetpack WindowManager | `hardware/Posture.kt` |
+| **Unfolded foldables** (Honor Magic V6 and friends): pages and tabs on the left half, Now Playing always on the right, split at the hinge Android reports. The hinge is also what tells them from a Thor's bottom screen, nearly the same size. Pages are moved, not rebuilt, when the layout changes, so folding mid-search loses nothing | `ui/AppShell.kt`, `hardware/Posture.kt` |
+| **Half-fold mode**: stood on a table like a laptop, Now Playing opens with lyrics (or the queue) above the hinge and controls below; opening it flat goes back | `ui/player/TabletopPlayer.kt` |
 
 Verified on an Android 15 emulator with a simulated 1240x1080 second display (the Thor's bottom
 screen size, `adb shell settings put global overlay_display_devices "1240x1080/240"`): search,
 lyrics, the deck on the second display, the refused-stream message. **Not verified:** signed-in
 playback (signed out, YouTube's CDN answers 403 from this network, the same as on desktop), and
 anything on a real Thor, Nothing phone or foldable.
+
+Foldables were checked on an emulator with the Magic V6's inner screen (2172x2352 at 480 dpi). The
+Android 15 image reports its hinge without a state, so set it by hand:
+`adb shell settings put global display_features "fold-[1086,0,1086,2352]-half-opened"` (or `-flat`),
+and `adb shell wm user-rotation lock 1` to turn the hinge across the window.
 
 Android can do one thing the desktop cannot: generate PoTokens with BotGuard in a WebView. That
 would let the web clients play signed out. Worth doing once sign-in is proven.
@@ -157,8 +163,7 @@ song" recognition, a sleep timer for late sessions.
    so mainstream apps cannot. We are not on Play. Small.
 2. **Status bar lyrics on rooted phones**: Lyricon provider SDK, SuperLyricApi, Lyric Getter. One
    integration reaches every LSPosed status-bar-lyrics module. Small.
-3. **Foldable tabletop mode**: half-fold the phone, lyrics above the hinge, controls below.
-   Jetpack WindowManager `FoldingFeature`. Small.
+3. **Foldable tabletop mode**: built, see the table above.
 4. **Lyrics over games without a second screen**: picture-in-picture lyrics window (no
    permission) and a quick-settings tile to toggle it. Small to medium.
 5. **Full gamepad / D-pad navigation**: every handheld, plus Google TV, keyboard phones (Clicks
@@ -186,7 +191,7 @@ reproducible builds. Worth registering as a developer early, or planning F-Droid
    sync and the desktop's five-provider lyrics chain (move `LyricsManager` into the shared list)
    are next (see Feature parity).
 2. **Hardware wave 1** (on real devices): Thor deck with its own volume slider and big buttons,
-   Glyph Toy, foldable tabletop, Live Update lyrics.
+   Glyph Toy, foldable layouts, Live Update lyrics.
 3. **Shared core**: once more than a handful of desktop files are shared, move them into a
    `core` module both apps depend on (Listen Together, Mix, Rewind, Link protocol).
 4. **Hardware wave 2**: gamepad navigation, PiP lyrics, cover-screen widget, e-ink, XR.

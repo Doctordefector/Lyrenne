@@ -15,10 +15,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +66,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.lyrenne.android.R
 import com.lyrenne.android.hardware.DeviceProfile
+import com.lyrenne.android.hardware.FoldState
+import com.lyrenne.android.hardware.Posture
 import com.lyrenne.android.playback.PlayerHub
 import com.lyrenne.android.ui.player.PlayerCard
 import com.lyrenne.android.ui.player.PlayerTab
@@ -100,12 +106,25 @@ enum class Page { Settings, Equalizer }
 val LocalHeaderActions = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /** Layout family, picked from the window size, never from the device name. */
-enum class ShellLayout { Phone, Landscape, Tablet }
+enum class ShellLayout { Phone, Landscape, Fold, Tablet }
 
-fun shellLayoutFor(widthDp: Float, heightDp: Float): ShellLayout = when {
+/**
+ * [centralFold]: the window has a hinge near its middle ([com.lyrenne.android.hardware.foldStateOf]).
+ * It is what tells an unfolded foldable from a Thor's bottom screen, which is nearly the same size.
+ * A near-square window taller than wide counts without one, for foldables that report no hinge.
+ */
+fun shellLayoutFor(widthDp: Float, heightDp: Float, centralFold: Boolean = false): ShellLayout = when {
+    centralFold && widthDp >= 640f && heightDp >= 600f -> ShellLayout.Fold
     widthDp >= 1000f && heightDp >= 600f -> ShellLayout.Tablet
     widthDp > heightDp && widthDp >= 600f -> ShellLayout.Landscape
+    widthDp >= 640f && heightDp <= widthDp * 1.25f -> ShellLayout.Fold
     else -> ShellLayout.Phone
+}
+
+/** The layout to browse in while half folded: one with a player card, since the hinge would cut the pane in two. */
+fun ShellLayout.inTabletop(widthDp: Float, heightDp: Float): ShellLayout = when (this) {
+    ShellLayout.Fold, ShellLayout.Tablet -> if (widthDp > heightDp) ShellLayout.Landscape else ShellLayout.Phone
+    else -> this
 }
 
 /**
@@ -114,7 +133,12 @@ fun shellLayoutFor(widthDp: Float, heightDp: Float): ShellLayout = when {
  * - Landscape (a handheld's top screen, Lyrenne opened on a Thor's bottom screen): a rail on the
  *   left and the mini player docked under the content, so nothing stacks across a short screen;
  *   Now Playing opens full screen in its side-by-side form.
+ * - Fold (an unfolded book-style foldable): the phone's pages and tabs on the left half, Now
+ *   Playing permanently on the right, split at the hinge so nothing sits across it.
  * - Tablet: rail, content, and Now Playing as a permanent right pane.
+ *
+ * Half folding the device like a laptop opens Now Playing split at the hinge, and opening it flat
+ * again goes back to where the listener was.
  */
 @Composable
 fun AppShell(
@@ -124,6 +148,7 @@ fun AppShell(
     onSecondScreen: ((Int) -> Unit)?,
     equalizer: @Composable (onBack: () -> Unit) -> Unit,
     mixSheet: @Composable (onDismiss: () -> Unit) -> Unit,
+    fold: FoldState = FoldState(),
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val stack = remember { mutableStateListOf<Item.Collection>() }
@@ -150,6 +175,25 @@ fun AppShell(
     val hasTrack by remember { androidx.compose.runtime.derivedStateOf { player.value.track != null } }
     val playing by remember { androidx.compose.runtime.derivedStateOf { player.value.isPlaying } }
     val artUrl by remember { androidx.compose.runtime.derivedStateOf { player.value.track?.artUrl } }
+    val tabletop = fold.posture as? Posture.Tabletop
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val layout = with(density) {
+        val w = window.width.toDp().value
+        val h = window.height.toDp().value
+        val open = shellLayoutFor(w, h, fold.hinge != null)
+        if (tabletop != null) open.inTabletop(w, h) else open
+    }
+    // Where the player is a permanent pane it never also slides over the page. playerOpen is kept,
+    // so a player opened on the cover screen is still open when the device is folded shut again
+    val hasPane = layout == ShellLayout.Fold || layout == ShellLayout.Tablet
+    val playerUp = playerOpen && hasTrack && !hasPane
+    var openedByFold by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(tabletop != null) {
+        if (tabletop != null) {
+            if (hasTrack && !playerOpen) { playerTab = null; playerOpen = true; openedByFold = true }
+        } else if (openedByFold) { playerOpen = false; openedByFold = false }
+    }
     val device by DeviceProfile.current.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // A like YouTube refused is said once, not left in a field nobody reads
@@ -169,8 +213,8 @@ fun AppShell(
     val ownDisplay = androidx.compose.ui.platform.LocalView.current.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
     val extra = device.extraDisplays.firstOrNull { it.id != ownDisplay }?.takeIf { ownDisplay == android.view.Display.DEFAULT_DISPLAY }
 
-    BackHandler(enabled = page != null && !playerOpen) { page = if (page == Page.Equalizer) Page.Settings else null }
-    BackHandler(enabled = page == null && stack.isNotEmpty() && !playerOpen) { stack.removeAt(stack.lastIndex) }
+    BackHandler(enabled = page != null && !playerUp) { page = if (page == Page.Equalizer) Page.Settings else null }
+    BackHandler(enabled = page == null && stack.isNotEmpty() && !playerUp) { stack.removeAt(stack.lastIndex) }
 
     val headerActions: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +230,7 @@ fun AppShell(
     // Each screen keeps its saved state (scroll position, chosen pills) while it is off screen,
     // so Back and tab switches land where the user left instead of at the top
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    val pages: @Composable (Modifier) -> Unit = { m ->
+    val latestPages by androidx.compose.runtime.rememberUpdatedState<@Composable (Modifier) -> Unit> { m ->
         Box(m) {
             AnimatedContent(Triple(page, stack.lastOrNull()?.let { stack.size to it }, tab), transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) }, label = "page") { (p, depthTop, t) ->
                 val top = depthTop?.second
@@ -213,16 +257,19 @@ fun AppShell(
             }
         }
     }
+    // Moved, not rebuilt, when the layout changes: folding or turning the device mid-search would
+    // otherwise empty the search box and send every list back to the top
+    val pages = remember { androidx.compose.runtime.movableContentOf<Modifier> { m -> latestPages(m) } }
     val select: (Tab) -> Unit = { tab = it; stack.clear(); page = null }
 
     // One clock for everything that moves with the music. The full player covers the page, so the
     // glow behind it stops being drawn once it is all the way up
-    val sheet = remember { androidx.compose.animation.core.MutableTransitionState(playerOpen && hasTrack) }
-    sheet.targetState = playerOpen && hasTrack
+    val sheet = remember { androidx.compose.animation.core.MutableTransitionState(playerUp) }
+    sheet.targetState = playerUp
     val covered = sheet.isIdle && sheet.currentState
     val glow = rememberGlow(
         rememberArtHues(artUrl),
-        rememberGlowClock(playing && !holdStill(), if (playerOpen) PLAYER_FRAME_MS else PAGE_FRAME_MS),
+        rememberGlowClock(playing && !holdStill(), if (playerUp) PLAYER_FRAME_MS else PAGE_FRAME_MS),
     )
     val background = MaterialTheme.colorScheme.background
 
@@ -232,8 +279,26 @@ fun AppShell(
         com.lyrenne.android.ui.components.LocalSongMenu provides { menuFor = it },
     ) {
         PageGlow(glow, background, visible = !covered, Modifier.fillMaxSize())
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            when (shellLayoutFor(maxWidth.value, maxHeight.value)) {
+        Box(Modifier.fillMaxSize()) {
+            when (layout) {
+                ShellLayout.Fold -> Row(Modifier.fillMaxSize()) {
+                    // A flat hinge running the other way (the device turned on its side) is no
+                    // reason to move the split off the middle
+                    val hinge = fold.hinge?.takeIf { !it.horizontal }
+                    val left = with(density) { (hinge?.left ?: (window.width / 2)).toDp() }
+                    val gap = with(density) { ((hinge?.right ?: 0) - (hinge?.left ?: 0)).toDp() }
+                    Column(if (hasTrack) Modifier.width(left).fillMaxHeight().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)) else Modifier.fillMaxSize()) {
+                        pages(Modifier.weight(1f).fillMaxWidth())
+                        BottomBar(tab, select)
+                    }
+                    if (hasTrack) {
+                        Spacer(Modifier.width(gap))
+                        NowPlayingScreen(
+                            onClose = {}, pane = true, wideLyrics = false,
+                            modifier = Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)),
+                        )
+                    }
+                }
                 ShellLayout.Tablet -> Row(Modifier.fillMaxSize()) {
                     Rail(tab, select)
                     pages(Modifier.weight(0.6f).fillMaxHeight())
@@ -259,7 +324,7 @@ fun AppShell(
                 enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
                 exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) { it } + fadeOut(),
             ) {
-                NowPlayingScreen(onClose = { playerOpen = false }, startTab = playerTab)
+                NowPlayingScreen(onClose = { playerOpen = false; openedByFold = false }, startTab = playerTab, tabletop = tabletop)
             }
             if (mixOpen) mixSheet { mixOpen = false }
             menuFor?.let { t ->

@@ -147,7 +147,7 @@ fun SettingsScreen(
         item {
             Card {
                 val autoplay by Prefs.autoplay.flow.collectAsState()
-                SwitchRow(Icons.Rounded.AllInclusive, "Autoplay", "When the queue runs out, keep going with similar songs", checked = autoplay) {
+                SwitchRow(Icons.Rounded.AllInclusive, "Autoplay", "When your playlist or queue runs out, keep going with similar songs", checked = autoplay) {
                     com.lyrenne.android.playback.PlayerHub.setAutoplay(it)
                 }
                 val slot by Prefs.cardSlot.flow.collectAsState()

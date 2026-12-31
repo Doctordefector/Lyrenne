@@ -63,7 +63,7 @@ data class SleepTimer(val endsAtMs: Long? = null, val endOfSong: Boolean = false
  * 5 Hz only while playing, and surfaces that need smoother motion extrapolate between reports.
  *
  * Also the queue's owner: play next, add to queue, reorder, remove, shuffle (which really reorders
- * the songs still to come, so the queue on screen is what plays), repeat, speed, the sleep timer,
+ * the queue, so the one on screen is what plays), repeat, speed, the sleep timer,
  * Start radio and autoplay ([QueueRules]).
  */
 object PlayerHub {
@@ -93,6 +93,9 @@ object PlayerHub {
     private var openEnded = false
     /** The play order before shuffle came on, or null while not shuffled. */
     private var original: List<String>? = null
+    /** The collection the queue was started from and how many of its songs joined, see [growQueue]. */
+    private var source: String? = null
+    private var sourceSize = 0
     private var sleepJob: Job? = null
 
     /** Main thread. Safe to call from every surface: the first call connects, the rest wait on it. */
@@ -138,17 +141,20 @@ object PlayerHub {
 
     /**
      * Plays [queue] from [start]. With shuffle on, the chosen song plays first and the rest follow
-     * shuffled, and turning shuffle off restores the list's own order.
+     * shuffled, and turning shuffle off restores the list's own order. [source] names the
+     * collection it is from, when more of that may still be loading.
      */
-    fun playQueue(queue: List<Track>, start: Int = 0) {
+    fun playQueue(queue: List<Track>, start: Int = 0, source: String? = null) {
         val c = controller ?: return
         if (queue.isEmpty()) return
         queue.forEach { tracks[it.id] = it }
         newQueue(openEnded = queue.size == 1)
+        this.source = source
+        sourceSize = queue.size
         val from = start.coerceIn(0, queue.lastIndex)
         val order = if (Prefs.shuffle.value && queue.size > 1) {
             original = queue.map { it.id }
-            QueueRules.shuffleFrom(queue.size, from).map { queue[it] }
+            QueueRules.shuffled(queue.size, from).map { queue[it] }
         } else queue
         c.setMediaItems(order.map { it.toMediaItem() }, if (order === queue) from else 0, 0L)
         c.prepare()
@@ -156,10 +162,30 @@ object PlayerHub {
     }
 
     /** An album's or playlist's Shuffle button: turns shuffle on and starts from a random song. */
-    fun playShuffled(queue: List<Track>) {
+    fun playShuffled(queue: List<Track>, source: String? = null) {
         if (queue.isEmpty()) return
         Prefs.shuffle.set(true)
-        playQueue(queue, kotlin.random.Random.nextInt(queue.size))
+        playQueue(queue, kotlin.random.Random.nextInt(queue.size), source)
+    }
+
+    fun isPlayingFrom(source: String) = this.source == source
+
+    /**
+     * More of [source] has loaded; [songs] is all of it so far. When the queue was started from it,
+     * the new songs join: at the end of the list, or among the songs still to come under shuffle.
+     */
+    fun growQueue(source: String, songs: List<Track>) {
+        val c = controller ?: return
+        if (this.source != source || songs.size <= sourceSize || c.mediaItemCount == 0) return
+        val more = songs.drop(sourceSize)
+        sourceSize = songs.size
+        more.forEach { tracks[it.id] = it }
+        original = original?.plus(more.map { it.id })
+        val cur = c.currentMediaItemIndex
+        val end = QueueRules.addIndex(List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }, cur, autoplayIds)
+        val items = more.map { it.toMediaItem() }
+        if (original == null) return c.addMediaItems(end, items)
+        c.replaceMediaItems(cur + 1, end, ((cur + 1 until end).map { c.getMediaItemAt(it) } + items).shuffled())
     }
 
     /** Puts songs back at [index], for Undo. */
@@ -178,6 +204,7 @@ object PlayerHub {
         autoplayFilled = null
         autoplayFailedAt = 0L
         original = null
+        source = null
         this.openEnded = openEnded
     }
 
@@ -248,30 +275,35 @@ object PlayerHub {
     /** Removes every song after the current one. */
     fun clearUpcoming() {
         val c = controller ?: return
+        source = null // cleared: the rest of a list still loading stays out too
         val from = c.currentMediaItemIndex + 1
         if (from < c.mediaItemCount) c.removeMediaItems(from, c.mediaItemCount)
     }
 
+    /**
+     * On: the whole list at random after the playing song, songs from before it too. Off: the
+     * list's own order again, going on from the playing song. That song plays on untouched.
+     */
     fun toggleShuffle() {
         val c = controller ?: return
         val turnOn = !Prefs.shuffle.value
         Prefs.shuffle.set(turnOn)
+        val size = c.mediaItemCount
         val cur = c.currentMediaItemIndex
-        val upcoming = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        val items = List(size) { c.getMediaItemAt(it) }
+        val ids = items.map { it.mediaId }
         // Off with no order to go back to (a queue restored after a restart): leave it as it is
-        if (!turnOn && original == null) return publish()
-        val reordered = if (turnOn) {
-            original = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
-            QueueRules.shuffleUpcoming(c.mediaItemCount, cur).map { c.getMediaItemAt(it) }
-        } else {
-            val byId = upcoming.associateBy { it.mediaId }
-            val order = QueueRules.unshuffle(upcoming.map { it.mediaId }, original.orEmpty())
-            original = null
-            order.mapNotNull { byId[it] }
+        val order = when {
+            cur !in items.indices -> null
+            turnOn -> QueueRules.shuffled(size, cur, ids.indices.filterTo(HashSet()) { ids[it] in autoplayIds })
+            else -> original?.let { QueueRules.unshuffled(ids, it) }
         }
-        if (upcoming.isNotEmpty()) {
-            c.removeMediaItems(cur + 1, c.mediaItemCount)
-            c.addMediaItems(cur + 1, reordered)
+        original = if (turnOn) ids else null
+        if (order != null && size > 1) {
+            val at = order.indexOf(cur)
+            // Behind the playing song first, so it is never last for a moment and sets off autoplay
+            c.replaceMediaItems(cur + 1, size, order.drop(at + 1).map { items[it] })
+            c.replaceMediaItems(0, cur, order.take(at).map { items[it] })
         }
         publish()
     }

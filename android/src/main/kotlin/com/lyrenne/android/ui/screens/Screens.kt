@@ -554,12 +554,15 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
         // A page seen before shows at once and is refreshed quietly: only the finished fetch
         // replaces it, so a long playlist never shrinks back to its first hundred mid-scroll
         val seen = page != null
-        Catalog.collection(item) { if (!seen) page = it }.onSuccess { p ->
-            page = p
-            Catalog.keep(key, p)
-            // Liked Music is where the phone learns which songs are liked
-            if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.syncFrom(p.songs.map { it.id }, started, p.complete)
-        }.onFailure { if (page == null) error = it.message }
+        PlaySource.loadFor(key) {
+            Catalog.collection(item) { if (!seen) { page = it; com.lyrenne.android.playback.PlayerHub.growQueue(key, it.songs) } }.onSuccess { p ->
+                page = p
+                if (!seen) com.lyrenne.android.playback.PlayerHub.growQueue(key, p.songs)
+                Catalog.keep(key, p)
+                // Liked Music is where the phone learns which songs are liked
+                if (item.id == Catalog.likedMusic.id) com.lyrenne.android.library.Likes.syncFrom(p.songs.map { it.id }, started, p.complete)
+            }.onFailure { if (page == null) error = it.message }
+        }
     }
     val playing = playingId()
     val p = page
@@ -578,17 +581,17 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
                 Text(p?.title ?: item.title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = LyrenneTokens.gutter))
                 Text(p?.subtitle ?: item.subtitle.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
-                ActionRow(p, item.title) { if (p?.editable == true) com.lyrenne.android.ui.components.PlaylistCoverMenu(item.id, art) }
+                ActionRow(p, item.title, key) { if (p?.editable == true) com.lyrenne.android.ui.components.PlaylistCoverMenu(item.id, art) }
                 Spacer(Modifier.height(8.dp))
             }
-        } else if (p != null) item { CompactActions(p) }
+        } else if (p != null) item { CompactActions(p, key) }
         error?.let { item { Message("This did not load. $it") } }
         if (p == null && error == null) item { repeat(6) { Skeleton(Modifier.padding(horizontal = LyrenneTokens.gutter, vertical = 6.dp).fillMaxWidth().height(48.dp)) } }
         p?.songsTitle?.takeIf { p.songs.isNotEmpty() }?.let { t -> item { SectionTitle(t, Modifier.padding(top = 8.dp, bottom = 4.dp)) } }
         p?.songs?.let { songs ->
             itemsIndexed(songs) { i, t ->
                 com.lyrenne.android.ui.components.TrackRow(t, t.id == playing,
-                    onClick = { PlaySource.play(songs, i, p.title) },
+                    onClick = { PlaySource.play(songs, i, p.title, key) },
                     trailing = t.durationMs.takeIf { it > 0 }?.let(::formatTime))
             }
         }
@@ -609,7 +612,7 @@ private fun CollectionBody(item: Item.Collection, header: Boolean, onOpen: (Item
 }
 
 @Composable
-private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false, more: @Composable () -> Unit = {}) {
+private fun ActionRow(p: CollectionPage?, title: String, source: String, left: Boolean = false, more: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = LyrenneTokens.gutter, vertical = 8.dp),
         horizontalArrangement = if (left) Arrangement.Start else Arrangement.Center,
@@ -620,13 +623,13 @@ private fun ActionRow(p: CollectionPage?, title: String, left: Boolean = false, 
             com.lyrenne.android.ui.components.CollectionDownloadButton(songs, p?.title ?: title, stillLoading = p?.loadingMore == true)
             Spacer(Modifier.width(8.dp))
         }
-        IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.shuffle(songs, p?.title ?: title) }, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = { if (songs.isNotEmpty()) PlaySource.shuffle(songs, p?.title ?: title, source) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }
         Spacer(Modifier.width(16.dp))
         Box(
             Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                .clickable { if (songs.isNotEmpty()) PlaySource.play(songs, 0, p?.title ?: title) },
+                .clickable { if (songs.isNotEmpty()) PlaySource.play(songs, 0, p?.title ?: title, source) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp)) }
         more()
@@ -644,16 +647,16 @@ private fun TitleRow(title: String) {
 
 /** One quiet row over a song list: how many, then shuffle and play together on the right. */
 @Composable
-private fun CompactActions(p: CollectionPage) {
+private fun CompactActions(p: CollectionPage, source: String) {
     Row(Modifier.fillMaxWidth().padding(start = LyrenneTokens.gutter, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${p.songs.size}${if (p.loadingMore) "+" else ""} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         com.lyrenne.android.ui.components.CollectionDownloadButton(p.songs, p.title, stillLoading = p.loadingMore)
-        IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.shuffle(p.songs, p.title) }) {
+        IconButton(onClick = { if (p.songs.isNotEmpty()) PlaySource.shuffle(p.songs, p.title, source) }) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurface)
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                .clickable { if (p.songs.isNotEmpty()) PlaySource.play(p.songs, 0, p.title) },
+                .clickable { if (p.songs.isNotEmpty()) PlaySource.play(p.songs, 0, p.title, source) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp)) }
     }

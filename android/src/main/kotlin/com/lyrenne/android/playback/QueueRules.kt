@@ -23,26 +23,23 @@ object QueueRules {
     fun nextIndex(current: Int, size: Int): Int = (current + 1).coerceIn(0, size)
 
     /**
-     * Shuffle reorders the songs still to come and leaves the current song and the ones already
-     * played where they are, so the queue on screen is the order that really plays. Returns the
-     * new order of the upcoming part as indexes into [ids].
+     * Shuffle: the song at [first] plays first, then every other one at random, the ones before it
+     * in the list included. Autoplay's [picks] stay behind the list's own songs. Positions in the
+     * queue, in the order it should play, so a song queued twice stays two songs.
      */
-    fun shuffleUpcoming(size: Int, current: Int, random: Random = Random.Default): List<Int> =
-        ((current + 1).coerceAtLeast(0) until size).shuffled(random)
-
-    /** Shuffle on when a list starts: the chosen song first, the rest in random order. */
-    fun shuffleFrom(size: Int, start: Int, random: Random = Random.Default): List<Int> =
-        listOf(start) + (0 until size).filter { it != start }.shuffled(random)
+    fun shuffled(size: Int, first: Int, picks: Set<Int> = emptySet(), random: Random = Random.Default): List<Int> {
+        val (suggested, own) = (0 until size).filter { it != first }.partition { it in picks }
+        return listOf(first) + own.shuffled(random) + suggested
+    }
 
     /**
-     * Turning shuffle off: the upcoming songs go back into the order they had in [original];
-     * songs added since shuffle came on (not in [original]) follow, in their present order.
+     * Shuffle off: [ids] back in the order of [original], the list as it was, as positions in
+     * [ids]. Songs queued since follow in their present order, and songs removed since stay gone.
      */
-    fun unshuffle(upcoming: List<String>, original: List<String>): List<String> {
-        val rank = HashMap<String, Int>()
-        original.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
-        val (known, added) = upcoming.partition { it in rank }
-        return known.sortedBy { rank.getValue(it) } + added
+    fun unshuffled(ids: List<String>, original: List<String>): List<Int> {
+        val places = ids.indices.groupByTo(HashMap()) { ids[it] }
+        val known = original.mapNotNull { places[it]?.removeFirstOrNull() }
+        return known + (ids.indices - known.toSet())
     }
 
     /** Songs from a radio worth appending: not already queued, each once. */

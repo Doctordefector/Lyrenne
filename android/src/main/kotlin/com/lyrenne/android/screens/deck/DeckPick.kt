@@ -145,24 +145,21 @@ internal fun DeckPick(modifier: Modifier = Modifier, standalone: Boolean = false
 }
 
 /**
- * Starts [c] as soon as its first page is in, then queues the rest once paging finishes, if the
+ * Starts [c] as soon as its first page is in, then queues each further page as it comes, if the
  * listener has not started something else meanwhile. A Liked Music of thousands would otherwise
  * keep the deck waiting for every page before a note played.
  */
 private fun CoroutineScope.playCollection(c: Item.Collection, shuffle: Boolean, done: () -> Unit) = launch {
-    var started: List<Track>? = null
-    fun begin(songs: List<Track>) {
-        started = songs
-        if (shuffle) PlaySource.shuffle(songs, c.title) else PlaySource.play(songs, 0, c.title)
+    val source = "deck:${c.kind}:${c.id}"
+    var started = false
+    fun take(songs: List<Track>) {
+        if (songs.isEmpty()) return
+        if (started) return PlayerHub.growQueue(source, songs)
+        started = true
+        if (shuffle) PlaySource.shuffle(songs, c.title, source) else PlaySource.play(songs, 0, c.title, source)
+        done()
     }
-    val page = Catalog.collection(c) { p -> if (started == null && p.songs.isNotEmpty()) { begin(p.songs); done() } }
-    page.onSuccess { p ->
-        val first = started
-        if (first == null) { if (p.songs.isNotEmpty()) begin(p.songs); return@onSuccess }
-        val rest = p.songs.drop(first.size)
-        val stillOurs = PlaySource.label.value == c.title && PlayerHub.state.value.queue.size == first.size
-        if (rest.isNotEmpty() && stillOurs) PlayerHub.addToQueue(if (shuffle) rest.shuffled() else rest)
-    }
+    PlaySource.loadFor(source) { Catalog.collection(c) { take(it.songs) }.onSuccess { take(it.songs) } }
     done()
 }
 

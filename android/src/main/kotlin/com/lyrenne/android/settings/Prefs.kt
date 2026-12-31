@@ -79,10 +79,10 @@ object Prefs {
     val shuffle = Pref("shuffle", false)
     val playbackSpeed = Pref("playbackSpeed", 1f)
     /**
-     * Queue similar songs when the queue runs out. On by default (desktop issue #12: a song played
-     * on its own used to end in silence).
+     * Queue similar songs when the queue runs out. Off until the listener turns it on, as on iOS:
+     * a playlist ends where it ends. The desktop has it on (its issue #12).
      */
-    val autoplay = Pref("autoplay", true)
+    val autoplay = Pref("autoplay", false)
 
     // System surfaces
     /** The sung line as an Android 16 Live Update (lock screen, status bar chip). */

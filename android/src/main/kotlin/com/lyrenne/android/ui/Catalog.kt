@@ -11,6 +11,7 @@ import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.YTItem
 import com.metrolist.innertube.pages.HomePage
+import kotlinx.coroutines.launch
 
 /** What screens show and open, decoupled from innertube's types. */
 sealed interface Item {
@@ -59,15 +60,32 @@ data class CollectionPage(
 object PlaySource {
     val label = mutableStateOf("")
 
-    fun play(queue: List<Track>, start: Int, from: String) {
+    private val scope = kotlinx.coroutines.MainScope()
+
+    /** [source]: the collection's key, when more of it may still be loading ([loadFor]). */
+    fun play(queue: List<Track>, start: Int, from: String, source: String? = null) {
         label.value = from
-        PlayerHub.playQueue(queue, start)
+        PlayerHub.playQueue(queue, start, source)
     }
 
     /** An album's, playlist's or Downloads' Shuffle button: shuffle on, and go. */
-    fun shuffle(queue: List<Track>, from: String) {
+    fun shuffle(queue: List<Track>, from: String, source: String? = null) {
         label.value = from
-        PlayerHub.playShuffled(queue)
+        PlayerHub.playShuffled(queue, source)
+    }
+
+    /**
+     * Loads a collection for a screen. Leaving the screen stops it, unless [source] is what is
+     * playing: the queue, and shuffle with it, wants all of the list.
+     */
+    suspend fun loadFor(source: String, load: suspend () -> Unit) {
+        val job = scope.launch { load() }
+        try {
+            job.join()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (!PlayerHub.isPlayingFrom(source)) job.cancel()
+            throw e
+        }
     }
 
     /** No network at all: autoplay and radio do not try. */

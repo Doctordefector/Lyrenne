@@ -25,24 +25,30 @@ class QueueRulesTest {
     }
 
     @Test
-    fun shuffleTouchesOnlyTheSongsStillToCome() {
-        val order = QueueRules.shuffleUpcoming(10, current = 3, random = Random(1))
-        assertEquals((4 until 10).toSet(), order.toSet())
-        assertEquals(6, order.size)
+    fun shuffleTakesTheWholeListNotJustWhatFollows() {
+        val second = HashSet<Int>()
+        repeat(300) {
+            val order = QueueRules.shuffled(10, first = 7, random = Random(it))
+            assertEquals(7, order.first())
+            assertEquals((0 until 10).toList(), order.sorted())
+            second += order[1]
+        }
+        assertEquals((0 until 10).toSet() - 7, second)
+        assertEquals(4, QueueRules.shuffled(4, first = 3).size)
     }
 
     @Test
-    fun shuffleOnStartsWithTheChosenSongThenEveryOtherOnce() {
-        val order = QueueRules.shuffleFrom(8, start = 5, random = Random(2))
-        assertEquals(5, order.first())
-        assertEquals((0 until 8).toSet(), order.toSet())
-        assertEquals(8, order.size)
+    fun shuffleKeepsAutoplayPicksBehindTheList() {
+        repeat(50) { assertEquals(listOf(5, 6, 7), QueueRules.shuffled(8, first = 2, picks = setOf(5, 6, 7), random = Random(it)).takeLast(3)) }
+        assertEquals(3, QueueRules.shuffled(4, first = 3, picks = setOf(2, 3)).first())
     }
 
     @Test
-    fun unshuffleRestoresTheOriginalOrderAndKeepsNewSongs() {
-        val original = listOf("a", "b", "c", "d", "e")
-        assertEquals(listOf("c", "d", "e", "new"), QueueRules.unshuffle(listOf("e", "new", "c", "d"), original))
+    fun shuffleOffRestoresTheListKeepsNewSongsAndTellsTwinsApart() {
+        val shuffled = listOf("c", "a", "d", "b")
+        assertEquals(listOf("a", "b", "c", "d"), QueueRules.unshuffled(shuffled, listOf("a", "b", "c", "d")).map { shuffled[it] })
+        // "b" was removed since, "new" was queued
+        assertEquals(listOf(2, 0, 3, 1), QueueRules.unshuffled(listOf("c", "new", "a", "a"), listOf("a", "b", "c", "a")))
     }
 
     @Test

@@ -12,8 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val lyrenneAndroidVersion = "0.12.0"
-val lyrenneAndroidVersionCode = 19
+val lyrenneAndroidVersion = "0.13.0"
+val lyrenneAndroidVersionCode = 20
 
 // The release key. Updates (Obtainium, the in-app updater) install only over an app signed with
 // the same key, so every release must use this one; never generate a second. It lives outside

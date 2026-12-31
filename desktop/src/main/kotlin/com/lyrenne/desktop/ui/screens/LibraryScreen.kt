@@ -868,6 +868,23 @@ private fun PlaylistsTab(
             var showMenu by remember(playlist.id) { mutableStateOf(false) }
             var confirmDelete by remember(playlist.id) { mutableStateOf(false) }
             var localSongCount by remember(playlist.id) { mutableStateOf<Int?>(null) }
+            var songIds by remember(playlist.id) { mutableStateOf<List<String>>(emptyList()) }
+            var confirmRemoveDownloads by remember(playlist.id) { mutableStateOf(false) }
+            val downloadedIds by DownloadManager.downloadedIds.collectAsState()
+            val onDisk = remember(songIds, downloadedIds) { songIds.filter { it in downloadedIds } }
+            LaunchedEffect(playlist.id) {
+                songIds = withContext(Dispatchers.IO) { com.lyrenne.desktop.download.PlaylistSongIds.load(playlist.id) }
+            }
+
+            if (confirmRemoveDownloads) {
+                com.lyrenne.desktop.ui.components.ConfirmDialog(
+                    title = "Remove these downloads?",
+                    text = "${onDisk.size} downloaded songs from ${playlist.name} are deleted from this PC, including any that other playlists share. The playlist itself stays.",
+                    confirmLabel = "Remove",
+                    onConfirm = { DownloadManager.deleteDownloads(onDisk) },
+                    onDismiss = { confirmRemoveDownloads = false }
+                )
+            }
 
             if (confirmDelete) {
                 com.lyrenne.desktop.ui.components.DeletePlaylistDialog(playlist, onDismiss = { confirmDelete = false })
@@ -909,6 +926,12 @@ private fun PlaylistsTab(
                     }
                 },
                 trailingContent = {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onDisk.isNotEmpty() && onDisk.size == songIds.size) {
+                        Icon(Icons.Default.DownloadDone, "Downloaded", tint = MaterialTheme.colorScheme.primary)
+                    } else if (onDisk.isNotEmpty()) {
+                        Text("${onDisk.size} of ${songIds.size} downloaded", style = MaterialTheme.typography.bodySmall)
+                    }
                     // Every playlist but the ones YouTube makes itself
                     playlist.removal()?.let { removal ->
                         Box {
@@ -919,6 +942,13 @@ private fun PlaylistsTab(
                             }
                             LyMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                 com.lyrenne.desktop.ui.components.PlaylistCoverMenuItems(playlist, coverEditor) { showMenu = false }
+                                if (onDisk.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove downloads") },
+                                        leadingIcon = { Icon(Icons.Default.DeleteSweep, null) },
+                                        onClick = { showMenu = false; confirmRemoveDownloads = true }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(removal.label, color = MaterialTheme.colorScheme.error) },
                                     onClick = {
@@ -932,6 +962,7 @@ private fun PlaylistsTab(
                             }
                         }
                     }
+                  }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {

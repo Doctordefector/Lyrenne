@@ -183,9 +183,9 @@ object DownloadManager {
         if (songs.isEmpty()) return
         scope.launch {
             val queued = _downloadQueue.value.mapTo(mutableSetOf()) { it.id }
-            val fresh = songs
-                .distinctBy { it.id }
-                .filter { it.id !in queued && !isDownloaded(it.id) }
+            val wanted = songs.distinctBy { it.id }.filter { it.id !in queued }
+            val linked = linkExistingFiles(wanted)
+            val fresh = wanted.filter { it.id !in linked && !isDownloaded(it.id) }
             if (fresh.isEmpty()) return@launch
 
             fresh.forEach { song ->
@@ -222,6 +222,74 @@ object DownloadManager {
 
             processQueue()
         }
+    }
+
+    /**
+     * Record files that are already on disk but that the database does not point to (a moved
+     * folder, a new database, the old songId.m4a names). Returns the ids that were linked.
+     */
+    private fun linkExistingFiles(songs: List<SongInfo>): Set<String> {
+        val unlinked = songs.filter { song ->
+            DatabaseHelper.getSongLocalPath(song.id)?.let { File(it).exists() } != true
+        }
+        if (unlinked.isEmpty()) return emptySet()
+
+        val root = downloadDir
+        val files = (listOf(root) + root.listFiles { f -> f.isDirectory }.orEmpty())
+            .flatMap { dir -> dir.listFiles { f -> f.isFile && f.extension == "m4a" }.orEmpty().toList() }
+        if (files.isEmpty()) return emptySet()
+
+        val claimed = DatabaseHelper.getDownloadedSongsOnce()
+            .mapNotNullTo(HashSet()) { row -> row.localPath?.let { File(it).absolutePath } }
+        val matches = matchExistingFiles(unlinked, files.filter { it.absolutePath !in claimed })
+        if (matches.isEmpty()) return emptySet()
+
+        DatabaseHelper.transaction {
+            unlinked.forEach { song ->
+                val file = matches[song.id] ?: return@forEach
+                DatabaseHelper.insertSong(
+                    id = song.id,
+                    title = song.title,
+                    duration = song.duration,
+                    thumbnailUrl = song.thumbnailUrl,
+                    albumName = song.album
+                )
+                DatabaseHelper.updateSongDownloaded(song.id, true, file.absolutePath)
+                DatabaseHelper.removeFromDownloadQueue(song.id)
+            }
+        }
+        _activeDownloads.update { it - matches.keys }
+        Timber.i("Linked ${matches.size} songs to files already on disk")
+        return matches.keys
+    }
+
+    /**
+     * Which file belongs to which song, going by name. A wrong link plays the wrong song, so
+     * anything ambiguous is left out and downloaded as usual.
+     */
+    internal fun matchExistingFiles(songs: List<SongInfo>, files: List<File>): Map<String, File> {
+        val byName = files.groupBy { it.nameWithoutExtension.lowercase() }
+        fun baseName(song: SongInfo): String {
+            val raw = if (song.artist.isBlank()) song.title else "${song.artist} - ${song.title}"
+            return sanitizeFilename(raw).lowercase()
+        }
+        val sharedNames = songs.groupingBy(::baseName).eachCount().filterValues { it > 1 }.keys
+
+        return songs.mapNotNull { song ->
+            // The id names exactly one song
+            byName[song.id.lowercase()]?.firstOrNull()?.let { return@mapNotNull song.id to it }
+
+            val name = baseName(song)
+            if (name == "unknown" || name in sharedNames) return@mapNotNull null
+            // "(2)" files mean several songs share this name, and there is no telling which is which
+            if (byName.keys.any { it.startsWith("$name (") && it.removePrefix(name).matches(Regex(" \\(\\d+\\)")) }) {
+                return@mapNotNull null
+            }
+            // Copies in different playlist folders are fine as long as they are the same size
+            val found = byName[name].orEmpty()
+            if (found.isEmpty() || found.map { it.length() }.distinct().size > 1) null
+            else song.id to found.first()
+        }.toMap()
     }
 
     /**

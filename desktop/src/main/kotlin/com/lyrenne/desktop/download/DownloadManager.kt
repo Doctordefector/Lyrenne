@@ -74,10 +74,18 @@ object DownloadManager {
     private val _downloadQueue = MutableStateFlow<List<SongInfo>>(emptyList())
     val downloadQueue: StateFlow<List<SongInfo>> = _downloadQueue.asStateFlow()
 
+    /** Ids of every song on disk, one database query shared by all song rows. */
+    val downloadedIds: StateFlow<Set<String>> by lazy {
+        DatabaseHelper.getDownloadedSongs()
+            .map { songs -> songs.mapTo(HashSet()) { it.id } }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }
+
     /** Destination subfolder per queued song id, or absent for a flat download. */
     private val subfolders = ConcurrentHashMap<String, String>()
 
     private val isProcessing = AtomicBoolean(false)
+    private val fileNameLock = Any()
     private var processingJob: Job? = null
     private val downloadJobs = ConcurrentHashMap<String, Job>()
 
@@ -166,6 +174,11 @@ object DownloadManager {
 
     fun queueDownload(song: SongInfo, subfolder: String? = null) {
         queueDownloads(listOf(song), subfolder)
+    }
+
+    /** Queue what [load] returns. Runs here so that leaving the screen does not cancel it. */
+    fun queueWhenLoaded(subfolder: String?, load: suspend () -> List<SongInfo>) {
+        scope.launch { queueDownloads(load(), subfolder) }
     }
 
     /**
@@ -672,8 +685,7 @@ object DownloadManager {
 
         val streamInfo = getStreamInfo(song.id) ?: throw Exception("Failed to get stream URL")
 
-        val outputFile = getDownloadPath(song, subfolder)
-        val dir = outputFile.parentFile
+        val dir = targetDir(subfolder)
         val tempFile = partFile(dir, song.id, streamInfo.contentLength)
         pruneStalePartials(dir, song.id, tempFile)
 
@@ -758,9 +770,13 @@ object DownloadManager {
             throw Exception("Incomplete download: $downloadedSize of $totalSize bytes")
         }
 
-        Files.move(tempFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-
-        DatabaseHelper.updateSongDownloaded(song.id, true, outputFile.absolutePath)
+        // Name the file only now, one song at a time. Picked before the transfer, two parallel
+        // downloads with the same artist and title got the same path and one overwrote the other.
+        synchronized(fileNameLock) {
+            val outputFile = getDownloadPath(song, subfolder)
+            Files.move(tempFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            DatabaseHelper.updateSongDownloaded(song.id, true, outputFile.absolutePath)
+        }
         DatabaseHelper.removeFromDownloadQueue(song.id)
         subfolders.remove(song.id)
 

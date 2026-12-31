@@ -1,5 +1,6 @@
 package com.lyrenne.desktop.ui.screens
 
+import com.lyrenne.desktop.download.DownloadStatus
 import com.lyrenne.desktop.ui.components.label
 import com.lyrenne.desktop.ui.components.removal
 import com.lyrenne.desktop.ui.components.LyButton
@@ -46,6 +47,8 @@ import com.lyrenne.desktop.ui.components.rememberPlaylistSortState
 import com.lyrenne.desktop.ui.components.matchesQuery
 import com.lyrenne.desktop.ui.components.chooseExportFolder
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import kotlinx.coroutines.sync.Mutex
@@ -93,6 +96,28 @@ fun PlaylistScreen(
     val playingId by player.select { it.currentSong?.id }
     var query by remember { mutableStateOf("") }
     val sortState = rememberPlaylistSortState()
+    val downloadedIds by DownloadManager.downloadedIds.collectAsState()
+    val downloads by DownloadManager.activeDownloads.collectAsState()
+    var onlyMissing by remember { mutableStateOf(false) }
+    var confirmRemoveDownloads by remember { mutableStateOf(false) }
+    val missing = remember(allSongs, downloadedIds) { allSongs.map { it.id }.distinct().count { it !in downloadedIds } }
+    val anyDownloaded = remember(allSongs, downloadedIds) { allSongs.any { it.id in downloadedIds } }
+    // Remembered for the library list, once every page is in
+    LaunchedEffect(allSongs, continuation) {
+        if (continuation == null && allSongs.isNotEmpty()) withContext(Dispatchers.IO) {
+            com.lyrenne.desktop.download.PlaylistSongIds.save(playlistId, allSongs.map { it.id })
+        }
+    }
+    if (confirmRemoveDownloads) {
+        val ids = allSongs.map { it.id }.distinct().filter { it in downloadedIds }
+        com.lyrenne.desktop.ui.components.ConfirmDialog(
+            title = "Remove these downloads?",
+            text = "${ids.size} downloaded songs are deleted from this PC, including any that other playlists share. The playlist itself stays.",
+            confirmLabel = "Remove",
+            onConfirm = { DownloadManager.deleteDownloads(ids) },
+            onDismiss = { confirmRemoveDownloads = false }
+        )
+    }
     // One page fetch at a time: scrolling, searching and Download All each page through the
     // playlist, and two of them reading the same continuation appended that page twice
     val pageLock = remember { Mutex() }
@@ -159,7 +184,8 @@ fun PlaylistScreen(
     }
 
     // A search or a sort has to see the whole playlist, not just the pages scrolled to so far
-    val needsAllPages = query.isNotBlank() || !sortState.isDefault
+    // So does knowing what is missing: with pages unloaded the button cannot say "Downloaded"
+    val needsAllPages = query.isNotBlank() || !sortState.isDefault || anyDownloaded
     LaunchedEffect(needsAllPages, playlistPage) {
         if (needsAllPages && playlistPage != null) {
             isLoadingMore = true
@@ -175,9 +201,9 @@ fun PlaylistScreen(
     val orderedSongs = remember(allSongs, sortState.sort, sortState.reversed, sortState.seed) {
         sortState.apply(allSongs, { it.title }, { song -> song.artists.joinToString { it.name } }, { it.album?.name })
     }
-    val shownSongs = remember(orderedSongs, query) {
+    val shownSongs = remember(orderedSongs, query, onlyMissing, missing, downloadedIds) {
         orderedSongs.withIndex().filter { (_, song) ->
-            matchesQuery(query, song.title, song.album?.name, song.artists.joinToString { it.name })
+            (!onlyMissing || missing == 0 || song.id !in downloadedIds) && matchesQuery(query, song.title, song.album?.name, song.artists.joinToString { it.name })
         }
     }
 
@@ -227,17 +253,25 @@ fun PlaylistScreen(
                                 ?: page.playlist.thumbnail,
                             kind = "Playlist",
                             title = page.playlist.title,
-                            meta = listOfNotNull(page.playlist.author?.name, page.playlist.songCountText).joinToString(" • "),
+                            meta = listOfNotNull(
+                                page.playlist.author?.name,
+                                page.playlist.songCountText,
+                                when {
+                                    !anyDownloaded || continuation != null -> null
+                                    missing == 0 -> "Downloaded"
+                                    else -> "$missing not downloaded"
+                                }
+                            ).joinToString(" • "),
                             onPlay = playAll,
                             onShuffle = { scope.launch { player.playQueue(allSongs.map { it.toDesktopSongInfo() }.shuffled(), 0) } },
                             onDownload = {
                                 // Load ALL remaining pages before downloading
-                                scope.launch {
+                                DownloadManager.queueWhenLoaded(page.playlist.title) {
                                     loadAllPages()
-                                    DownloadManager.queueDownloads(
-                                        allSongs.map { it.toDesktopSongInfo() },
-                                        subfolder = page.playlist.title
-                                    )
+                                    if (continuation == null) {
+                                        com.lyrenne.desktop.download.PlaylistSongIds.save(playlistId, allSongs.map { it.id })
+                                    }
+                                    allSongs.map { it.toDesktopSongInfo() }
                                 }
                             },
                             downloadIds = allSongs.map { it.id },
@@ -267,6 +301,13 @@ fun PlaylistScreen(
                                         }
                                     }
                                 )
+                                if (anyDownloaded) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove downloads") },
+                                        leadingIcon = { Icon(Icons.Default.DeleteSweep, null) },
+                                        onClick = { close(); confirmRemoveDownloads = true }
+                                    )
+                                }
                                 // Only for a playlist that is in the library
                                 savedPlaylist?.removal()?.let { removal ->
                                     HorizontalDivider()
@@ -288,6 +329,14 @@ fun PlaylistScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.End
                         ) {
+                            if (anyDownloaded && missing > 0) {
+                                FilterChip(
+                                    selected = onlyMissing,
+                                    onClick = { onlyMissing = !onlyMissing },
+                                    label = { Text("Not downloaded ($missing)") }
+                                )
+                                Spacer(Modifier.weight(1f))
+                            }
                             CollapsibleSearchField(query, { query = it }, placeholder = "Search this playlist")
                             PlaylistSortMenu(sortState)
                         }
@@ -309,6 +358,10 @@ fun PlaylistScreen(
                             song = orderedInfos[index],
                             player = player,
                             explicit = song.explicit,
+                            // A failed download says why in place of the artist
+                            subtitle = downloads[song.id]?.error
+                                ?.takeIf { downloads[song.id]?.status == DownloadStatus.ERROR }
+                                ?.let { "Download failed: $it" } ?: orderedInfos[index].artist,
                             isPlaying = playingId == song.id,
                             onClick = { scope.launch { player.playQueue(orderedInfos, index) } }
                         )

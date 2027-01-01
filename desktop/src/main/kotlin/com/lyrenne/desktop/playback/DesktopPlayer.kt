@@ -102,7 +102,9 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     /** Songs started this session, newest first, each once. Library shows it as Recently Played. */
-    val recentlyPlayed: List<SongInfo> = emptyList()
+    val recentlyPlayed: List<SongInfo> = emptyList(),
+    /** The playlist the queue was started from, or null. See PlaySource. */
+    val sourceId: String? = null
 )
 
 data class SongInfo(
@@ -629,6 +631,7 @@ class DesktopPlayer {
         queue.add(song)
         syncOriginalQueue()
         currentIndex = 0
+        _state.value = _state.value.copy(sourceId = null)
         playMedia(media, song)
         // Emit queue state so Listen Together and other observers see the updated queue
         _state.value = _state.value.copy(
@@ -639,9 +642,10 @@ class DesktopPlayer {
     }
 
     /** False when the song at [startIndex] has neither a download nor a stream, so nothing started. */
-    suspend fun playQueue(songs: List<SongInfo>, startIndex: Int = 0): Boolean {
+    suspend fun playQueue(songs: List<SongInfo>, startIndex: Int = 0, sourceId: String? = null): Boolean {
         if (songs.isEmpty()) return false
         resetAutoplay()
+        _state.value = _state.value.copy(sourceId = sourceId)
 
         queue.clear()
         queue.addAll(songs)
@@ -673,6 +677,7 @@ class DesktopPlayer {
         syncOriginalQueue()
         currentIndex = index
         _state.value = _state.value.copy(
+            sourceId = null,
             queue = queue.toList(),
             currentIndex = currentIndex
         )
@@ -1218,10 +1223,11 @@ class DesktopPlayer {
         internal val shuffleEnabled: Boolean,
         internal val radioStarted: Boolean,
         internal val playedAlone: Boolean,
+        internal val sourceId: String?,
     )
 
     fun queueSnapshot() = QueueSnapshot(
-        queue.toList(), originalQueue.toList(), currentIndex, shuffleEnabled, radioStarted, playedAlone
+        queue.toList(), originalQueue.toList(), currentIndex, shuffleEnabled, radioStarted, playedAlone, _state.value.sourceId
     )
 
     /**
@@ -1242,6 +1248,7 @@ class DesktopPlayer {
         currentIndex = before.currentIndex
         radioStarted = before.radioStarted
         playedAlone = before.playedAlone
+        _state.value = _state.value.copy(sourceId = before.sourceId)
         syncOriginalQueue()
         updateQueueState()
         return true
@@ -1300,6 +1307,7 @@ class DesktopPlayer {
     fun clearQueue() {
         val currentSong = if (currentIndex >= 0 && currentIndex < queue.size) queue[currentIndex] else null
         resetAutoplay()
+        _state.value = _state.value.copy(sourceId = null)
         queue.clear()
         originalQueue.clear()
         if (currentSong != null) {
@@ -1701,9 +1709,9 @@ class DesktopPlayer {
      * come from YouTube's radio for a few of its songs, which takes up to four seconds, and are then
      * woven into what has not played yet. Each carries [SongInfo.suggested] so the queue can mark it.
      */
-    suspend fun smartShuffle(songs: List<SongInfo>) {
+    suspend fun smartShuffle(songs: List<SongInfo>, sourceId: String? = null) {
         if (songs.isEmpty()) return
-        playQueue(songs.shuffled())
+        playQueue(songs.shuffled(), sourceId = sourceId)
         val generation = queueGeneration
         val pages = coroutineScope {
             songs.shuffled().take(SMART_SHUFFLE_SEEDS)

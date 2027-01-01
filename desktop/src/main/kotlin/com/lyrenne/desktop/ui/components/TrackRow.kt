@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.lyrenne.desktop.Platform
+import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.playback.DesktopPlayer
 import com.lyrenne.desktop.playback.SongInfo
 import com.lyrenne.desktop.playback.knownDurationMs
@@ -83,6 +85,8 @@ fun TrackRow(
     val colors = MaterialTheme.colorScheme
     val windowInfo = LocalWindowInfo.current
     val selected = SongSelection.contains(song.id)
+    val downloadedIds by DownloadManager.downloadedIds.collectAsState()
+    val isDownloaded = downloaded || song.id in downloadedIds
 
     BoxWithConstraints(modifier.fillMaxWidth().contextMenu(anchor)) {
         val wide = maxWidth >= 900.dp
@@ -154,7 +158,7 @@ fun TrackRow(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (downloaded) {
+                    if (isDownloaded) {
                         Icon(
                             Icons.Default.DownloadDone, "Downloaded",
                             tint = colors.secondary, modifier = Modifier.size(14.dp)
@@ -188,7 +192,7 @@ fun TrackRow(
             ) {
                 if (liked != null && (liked || hovered)) {
                     Tip(if (liked) "Remove from liked songs" else "Add to liked songs") {
-                        IconButton(onClick = { setLiked(song, !liked, downloaded) }) {
+                        IconButton(onClick = { setLiked(song, !liked, isDownloaded) }) {
                             Icon(
                                 if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = if (liked) "Remove from liked songs" else "Add to liked songs",

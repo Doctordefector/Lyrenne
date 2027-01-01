@@ -113,6 +113,8 @@ class LikedSongsFetchTest {
         assertEquals(1234, LibrarySync.parseSongCount("1,234 songs"))
         assertEquals(1234, LibrarySync.parseSongCount("1.234 Titel"))
         assertEquals(7, LibrarySync.parseSongCount("7 songs"))
+        assertEquals(1234, LibrarySync.parseSongCount("1\u00a0234 titres"))
+        assertEquals(2, LibrarySync.parseSongCount("2 songs • 15 minutes"))
         assertNull(LibrarySync.parseSongCount("songs"))
         assertNull(LibrarySync.parseSongCount(null))
     }

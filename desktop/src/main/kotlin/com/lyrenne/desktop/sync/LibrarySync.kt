@@ -326,7 +326,7 @@ object LibrarySync {
      * fetch, see [fetchLikedSongs].
      */
     internal fun parseSongCount(text: String?): Int? =
-        text?.let { Regex("^[\\d.,]+").find(it.trim()) }?.value?.filter(Char::isDigit)?.toIntOrNull()
+        text?.let { Regex("^\\d+(?:[.,\\u00a0\\u202f ]\\d{3})*").find(it.trim()) }?.value?.filter(Char::isDigit)?.toIntOrNull()
 
     /**
      * Fetch a library tab, following continuations to the end.
@@ -523,9 +523,8 @@ object LibrarySync {
     }
 
     private fun savePlaylistToDatabase(playlist: PlaylistItem, now: String) {
-        // Take the first run of digits only. Filtering every digit out of the string turned
-        // "2 songs • 15 minutes" into 215.
-        val songCount = Regex("\\d+").find(playlist.songCountText.orEmpty())?.value?.toIntOrNull()
+        // The leading number with its thousands separators: "1,234 songs" is 1234, not 1
+        val songCount = parseSongCount(playlist.songCountText)
 
         DatabaseHelper.insertPlaylist(
             id = playlist.id,

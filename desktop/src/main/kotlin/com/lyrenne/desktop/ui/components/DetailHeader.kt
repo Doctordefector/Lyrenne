@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.FilledIconButton
@@ -42,6 +43,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
+internal fun playLabel(playing: Boolean?) = when (playing) {
+    true -> "Pause"
+    false -> "Resume"
+    null -> "Play"
+}
+
+private fun playIcon(playing: Boolean?) = if (playing == true) Icons.Default.Pause else Icons.Default.PlayArrow
+
 /** True once the header (item 0) has scrolled far enough that its title is out of view. */
 fun LazyListState.headerScrolledAway(): Boolean = firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 160
 
@@ -51,7 +60,7 @@ fun LazyListState.headerScrolledAway(): Boolean = firstVisibleItemIndex > 0 || f
  * view it shows only Back: the header already says the name, in large type.
  */
 @Composable
-fun DetailTopBar(onBack: () -> Unit, title: String, collapsed: Boolean, onPlay: (() -> Unit)? = null) {
+fun DetailTopBar(onBack: () -> Unit, title: String, collapsed: Boolean, onPlay: (() -> Unit)? = null, playing: Boolean? = null) {
     Row(
         modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -63,7 +72,7 @@ fun DetailTopBar(onBack: () -> Unit, title: String, collapsed: Boolean, onPlay: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onPlay != null) {
                     FilledIconButton(onClick = onPlay, shape = CircleShape, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.PlayArrow, "Play", Modifier.size(20.dp))
+                        Icon(playIcon(playing), playLabel(playing), Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                 }
@@ -102,6 +111,8 @@ fun DetailHeader(
     downloadIds: List<String>? = null,
     /** False while a playlist still has pages to load, so "all downloaded" cannot be known yet. */
     downloadComplete: Boolean = true,
+    /** Null when this list is not the one playing; true while it plays, false while paused. */
+    playing: Boolean? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         val artSize = if (maxWidth < 560.dp) 128.dp else 184.dp
@@ -135,9 +146,9 @@ fun DetailHeader(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Tip("Play") {
+                    Tip(playLabel(playing)) {
                         FilledIconButton(onClick = onPlay, shape = CircleShape, modifier = Modifier.size(52.dp)) {
-                            Icon(Icons.Default.PlayArrow, "Play", Modifier.size(30.dp))
+                            Icon(playIcon(playing), playLabel(playing), Modifier.size(30.dp))
                         }
                     }
                     Spacer(Modifier.width(8.dp))

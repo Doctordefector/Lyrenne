@@ -38,7 +38,9 @@ import coil3.compose.AsyncImage
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.pages.PlaylistPage
+import com.lyrenne.desktop.db.DatabaseHelper
 import com.lyrenne.desktop.db.DownloadedIds
+import com.lyrenne.desktop.sync.YouTubeWrites
 import com.lyrenne.desktop.download.CarExport
 import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.playback.DesktopPlayer
@@ -209,6 +211,34 @@ fun PlaylistScreen(
 
     val listState = rememberLazyListState()
 
+    var onlyDuplicates by rememberSaveable { mutableStateOf(false) }
+
+    // Removing a song is for a playlist of your own, while signed in
+    val auth by com.lyrenne.desktop.auth.AuthManager.authState.collectAsState()
+    val canRemove = auth.isLoggedIn &&
+        savedPlaylist?.removal() == com.lyrenne.desktop.sync.PlaylistRemoval.DELETE_OWN
+    var songToRemove by remember { mutableStateOf<SongItem?>(null) }
+    songToRemove?.let { song ->
+        com.lyrenne.desktop.ui.components.ConfirmDialog(
+            title = "Remove from playlist?",
+            text = "\"${song.title}\" is removed from this playlist in Lyrenne and on YouTube Music.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                val id = playlistId.removePrefix("VL")
+                // One copy only, as YouTube does
+                val index = allSongs.indexOfFirst { it.id == song.id }
+                if (index >= 0) allSongs = allSongs.filterIndexed { i, _ -> i != index }
+                val gone = allSongs.none { it.id == song.id }
+                scope.launch(Dispatchers.IO) {
+                    if (gone) DatabaseHelper.removeSongFromPlaylist(id, song.id)
+                    YouTubeWrites.removeFromPlaylist(id, song.id)
+                }
+                songToRemove = null
+            },
+            onDismiss = { songToRemove = null }
+        )
+    }
+
     // Load more while the end of the list is in view (issue #20). Watching the scroll position,
     // not one row's composition: a trigger on row size-5 fired once, and never again if that
     // page failed or the row was skipped. Keeps going while the list is too short to scroll.
@@ -228,7 +258,7 @@ fun PlaylistScreen(
 
     // A search or a sort has to see the whole playlist, not just the pages scrolled to so far
     // So does knowing what is missing: with pages unloaded the button cannot say "Downloaded"
-    val needsAllPages = query.isNotBlank() || !sortState.isDefault || anyDownloaded
+    val needsAllPages = query.isNotBlank() || !sortState.isDefault || anyDownloaded || onlyDuplicates
     LaunchedEffect(needsAllPages, playlistPage) {
         if (needsAllPages && playlistPage != null) {
             isLoadingMore = true
@@ -244,14 +274,17 @@ fun PlaylistScreen(
     val orderedSongs = remember(allSongs, sortState.sort, sortState.reversed, sortState.seed) {
         sortState.apply(allSongs, { it.title }, { song -> song.artists.joinToString { it.name } }, { it.album?.name })
     }
-    val shownSongs = remember(orderedSongs, query, onlyMissing, missing, downloadedIds) {
-        orderedSongs.withIndex().filter { (_, song) ->
-            (!onlyMissing || missing == 0 || song.id !in downloadedIds) && matchesQuery(query, song.title, song.album?.name, song.artists.joinToString { it.name })
+    val orderedInfos = remember(orderedSongs) { orderedSongs.map { it.toDesktopSongInfo() } }
+    val duplicates = remember(orderedInfos) { com.lyrenne.desktop.ui.components.duplicatePositions(orderedInfos) }
+    val shownSongs = remember(orderedSongs, query, onlyMissing, missing, downloadedIds, onlyDuplicates) {
+        val matching = orderedSongs.withIndex().filter { (index, song) ->
+            (!onlyDuplicates || index in duplicates) && (!onlyMissing || missing == 0 || song.id !in downloadedIds) && matchesQuery(query, song.title, song.album?.name, song.artists.joinToString { it.name })
         }
+        // Copies side by side
+        if (onlyDuplicates) matching.sortedBy { com.lyrenne.desktop.ui.components.duplicateKey(orderedInfos[it.index]) } else matching
     }
 
     val collapsed by remember { derivedStateOf { listState.headerScrolledAway() } }
-    val orderedInfos = remember(orderedSongs) { orderedSongs.map { it.toDesktopSongInfo() } }
     val source = PlaySource.playlist(playlistId)
     val playing = player.playingFrom(source)
     val playAll = {
@@ -340,6 +373,11 @@ fun PlaylistScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Find duplicates") },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                    onClick = { close(); query = ""; onlyDuplicates = true }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Export to folder") },
                                     leadingIcon = { Icon(Icons.Default.DirectionsCar, null) },
                                     onClick = {
@@ -379,6 +417,15 @@ fun PlaylistScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.End
                         ) {
+                            if (onlyDuplicates) {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { onlyDuplicates = false },
+                                    label = { Text(if (duplicates.isEmpty()) "No duplicates found" else "Duplicates (${duplicates.size})") },
+                                    trailingIcon = { Icon(Icons.Default.Close, "Show all songs") }
+                                )
+                                Spacer(Modifier.weight(1f))
+                            }
                             if (anyDownloaded && missing > 0) {
                                 FilterChip(
                                     selected = onlyMissing,
@@ -411,10 +458,20 @@ fun PlaylistScreen(
                             // A failed download says why in place of the artist
                             subtitle = downloads[song.id]?.error
                                 ?.takeIf { downloads[song.id]?.status == DownloadStatus.ERROR }
-                                ?.let { "Download failed: $it" } ?: orderedInfos[index].artist,
+                                ?.let { "Download failed: $it" }
+                                ?: com.lyrenne.desktop.ui.components.duplicateSubtitle(orderedInfos[index], index in duplicates),
                             isPlaying = playingId == song.id,
                             onClick = { scope.launch { player.playQueue(orderedInfos, index, source) } }
-                        )
+                        ) { close ->
+                            if (canRemove) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Remove from playlist", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { close(); songToRemove = song }
+                                )
+                            }
+                        }
                     }
 
                     // Loading more indicator

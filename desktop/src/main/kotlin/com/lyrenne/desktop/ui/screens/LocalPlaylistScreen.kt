@@ -111,8 +111,11 @@ fun LocalPlaylistScreen(
         }
     }
 
+    var onlyDuplicates by remember(playlistId) { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
     val collapsed by remember { derivedStateOf { listState.headerScrolledAway() } }
+    val duplicates = remember(ordered) { com.lyrenne.desktop.ui.components.duplicatePositions(ordered) }
     val source = PlaySource.playlist(playlistId)
     val playing = player.playingFrom(source)
     val playAll = {
@@ -124,9 +127,13 @@ fun LocalPlaylistScreen(
     val playingId by player.select { it.currentSong?.id }
     val searching = query.isNotBlank()
     // Moving a song only means something in the playlist's own order
-    val canMove = !searching && sortState.isDefault
-    val shown = remember(ordered, query) {
-        ordered.withIndex().filter { (_, song) -> matchesQuery(query, song.title, song.artist, song.album) }
+    val canMove = !searching && sortState.isDefault && !onlyDuplicates
+    val shown = remember(ordered, query, onlyDuplicates) {
+        val matching = ordered.withIndex().filter { (index, song) ->
+            (!onlyDuplicates || index in duplicates) && matchesQuery(query, song.title, song.artist, song.album)
+        }
+        // Copies side by side
+        if (onlyDuplicates) matching.sortedBy { com.lyrenne.desktop.ui.components.duplicateKey(it.value) } else matching
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -153,6 +160,11 @@ fun LocalPlaylistScreen(
                             text = { Text("Smart shuffle") },
                             leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
                             onClick = { close(); scope.launch { player.smartShuffle(ordered, source) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Find duplicates") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                            onClick = { close(); query = ""; onlyDuplicates = true }
                         )
                         DropdownMenuItem(
                             text = { Text("Export to folder") },
@@ -204,7 +216,19 @@ fun LocalPlaylistScreen(
                     }
                 }
             } else {
-                item { ListToolbar(query, { query = it }) { PlaylistSortMenu(sortState) } }
+                item {
+                    ListToolbar(query, { query = it }) {
+                        if (onlyDuplicates) {
+                            FilterChip(
+                                selected = true,
+                                onClick = { onlyDuplicates = false },
+                                label = { Text(if (duplicates.isEmpty()) "No duplicates found" else "Duplicates (${duplicates.size})") },
+                                trailingIcon = { Icon(Icons.Default.Close, "Show all songs") }
+                            )
+                        }
+                        PlaylistSortMenu(sortState)
+                    }
+                }
                 if (searching && shown.isEmpty()) item { NoMatches(query) }
                 // A click plays the whole playlist from that song, filtered or not
                 items(shown.size) { position ->
@@ -213,6 +237,7 @@ fun LocalPlaylistScreen(
                         song = song,
                         isPlaying = playingId == song.id,
                         player = player,
+                        subtitle = com.lyrenne.desktop.ui.components.duplicateSubtitle(song, index in duplicates),
                         onClick = { scope.launch { player.playQueue(ordered, index, source) } },
                         onMoveUp = if (index > 0 && canMove) {
                             { scope.launch(Dispatchers.IO) { reorderPlaylistSongs(playlistId, songs, index, index - 1) } }
@@ -384,11 +409,12 @@ private fun PlaylistSongRow(
     isPlaying: Boolean,
     player: DesktopPlayer,
     onClick: () -> Unit,
+    subtitle: String = song.artist,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null
 ) {
-    TrackRow(song = song, player = player, isPlaying = isPlaying, onClick = onClick) { close ->
+    TrackRow(song = song, player = player, isPlaying = isPlaying, subtitle = subtitle, onClick = onClick) { close ->
         if (onMoveUp != null || onMoveDown != null || onRemove != null) HorizontalDivider()
         if (onMoveUp != null) {
             DropdownMenuItem(

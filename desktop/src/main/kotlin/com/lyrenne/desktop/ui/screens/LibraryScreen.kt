@@ -56,6 +56,11 @@ import com.lyrenne.desktop.db.Song
 import com.lyrenne.desktop.db.Album
 import com.lyrenne.desktop.db.Artist
 import com.lyrenne.desktop.db.Playlist
+import com.lyrenne.desktop.ui.components.PlaySource
+import com.lyrenne.desktop.ui.components.PlayingBars
+import com.lyrenne.desktop.ui.components.activeSource
+import com.lyrenne.desktop.ui.components.playLabel
+import com.lyrenne.desktop.ui.components.playingFrom
 import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.download.DownloadStatus
 import com.lyrenne.desktop.ui.components.PlaylistPickerDialog
@@ -295,6 +300,7 @@ fun LibraryScreen(
             LibraryTab.Albums -> AlbumsTab(albums, onAlbumClick, searchQuery, sort, sortReversed)
             LibraryTab.Artists -> ArtistsTab(artists, onArtistClick, searchQuery, sort, sortReversed)
             LibraryTab.Playlists -> PlaylistsTab(
+                player = player,
                 playlists = playlists,
                 onPlaylistClick = onPlaylistClick,
                 onLocalPlaylistClick = onLocalPlaylistClick,
@@ -443,6 +449,9 @@ private fun SongsTab(
         return
     }
 
+    val source = if (showLikedOnly) PlaySource.auto(com.lyrenne.desktop.ui.AutoPlaylistType.LIKED.name) else null
+    val playing = source?.let { player.playingFrom(it) }
+
     ScrollbarLazyColumn {
         if (displaySongs.isNotEmpty()) {
             item(key = "actions") {
@@ -451,8 +460,15 @@ private fun SongsTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PrimaryAction("Play", Icons.Default.PlayArrow, onClick = { scope.launch { player.playQueue(songInfos) } })
-                    SecondaryAction("Shuffle", Icons.Default.Shuffle, onClick = { scope.launch { player.playQueue(songInfos.shuffled()) } })
+                    PrimaryAction(
+                        playLabel(playing),
+                        if (playing == true) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        onClick = {
+                            if (playing != null) player.togglePlayPause()
+                            else scope.launch { player.playQueue(songInfos, sourceId = source) }
+                        }
+                    )
+                    SecondaryAction("Shuffle", Icons.Default.Shuffle, onClick = { scope.launch { player.playQueue(songInfos.shuffled(), sourceId = source) } })
                     if (showLikedOnly) {
                         // The Liked Songs row among the playlists had this, and that row is gone.
                         com.lyrenne.desktop.ui.components.CollectionDownloadButton(
@@ -500,7 +516,7 @@ private fun SongsTab(
                 downloaded = dbSong.isDownloaded == 1L,
                 // The list plays on from here, as it does from an album or a playlist. This
                 // played the one song and stopped (issue #11).
-                onClick = { scope.launch { player.playQueue(songInfos, index) } }
+                onClick = { scope.launch { player.playQueue(songInfos, index, source) } }
             )
         }
     }
@@ -740,6 +756,7 @@ private fun ArtistsTab(
 
 @Composable
 private fun PlaylistsTab(
+    player: DesktopPlayer,
     playlists: List<Playlist>,
     onPlaylistClick: (String) -> Unit,
     onLocalPlaylistClick: (String) -> Unit,
@@ -750,6 +767,8 @@ private fun PlaylistsTab(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     val coverEditor = com.lyrenne.desktop.ui.components.rememberPlaylistCoverEditor()
+    val activeSource = player.activeSource()
+    val isPlaying by player.select { it.isPlaying }
 
     val filteredPlaylists = remember(playlists, searchQuery) {
         // YouTube's own Liked Music (LM) duplicates the local Liked Songs auto playlist above.
@@ -825,6 +844,9 @@ private fun PlaylistsTab(
             items(listOf(com.lyrenne.desktop.ui.AutoPlaylistType.MOST_PLAYED)) { type ->
                 ListItem(
                     headlineContent = { Text(type.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingContent = {
+                        if (activeSource == PlaySource.auto(type.name)) NowPlayingMark(isPlaying)
+                    },
                     supportingContent = { Text("Your most played songs") },
                     leadingContent = {
                         // A tile, like the playlists' artwork, so the icon does not float.
@@ -865,6 +887,7 @@ private fun PlaylistsTab(
         items(filteredPlaylists, key = { it.id }) { playlist ->
             // Local playlists have no browseId; remote ones navigate to the YouTube playlist screen
             val isLocal = playlist.browseId == null
+            val isActive = activeSource == PlaySource.playlist(playlist.id)
             var showMenu by remember(playlist.id) { mutableStateOf(false) }
             var confirmDelete by remember(playlist.id) { mutableStateOf(false) }
             var localSongCount by remember(playlist.id) { mutableStateOf<Int?>(null) }
@@ -899,7 +922,19 @@ private fun PlaylistsTab(
             }
 
             ListItem(
-                headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                headlineContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isActive) {
+                            Spacer(Modifier.width(8.dp))
+                            NowPlayingMark(isPlaying)
+                        }
+                    }
+                },
                 supportingContent = {
                     Text(
                         if (isLocal) "${localSongCount ?: 0} songs  •  Local"
@@ -1193,6 +1228,14 @@ private fun DownloadsTab(
             }
         }
     }
+}
+
+/** Marks the playlist that is playing: moving bars, or a pause sign while paused. */
+@Composable
+private fun NowPlayingMark(isPlaying: Boolean) {
+    val tint = MaterialTheme.colorScheme.primary
+    if (isPlaying) PlayingBars(tint, Modifier.size(18.dp))
+    else Icon(Icons.Default.Pause, "Paused", Modifier.size(18.dp), tint = tint)
 }
 
 @Composable

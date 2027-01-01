@@ -433,6 +433,9 @@ object DatabaseHelper {
         )
     }
 
+    fun getSongsForPlaylistOnce(playlistId: String) =
+        queries.getSongsForPlaylist(playlistId).executeAsList()
+
     fun getSongsForPlaylist(playlistId: String) =
         queries.getSongsForPlaylist(playlistId).asFlow().mapToList(Dispatchers.IO)
 

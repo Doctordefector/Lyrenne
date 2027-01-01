@@ -10,6 +10,8 @@ import com.lyrenne.desktop.ui.theme.LyrenneTokens
 import com.lyrenne.desktop.ui.components.DetailTopBar
 import com.lyrenne.desktop.ui.components.headerScrolledAway
 import com.lyrenne.desktop.ui.components.DetailHeader
+import com.lyrenne.desktop.ui.components.PlaySource
+import com.lyrenne.desktop.ui.components.playingFrom
 import com.lyrenne.desktop.ui.components.TrackRow
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import coil3.compose.AsyncImage
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.pages.PlaylistPage
+import com.lyrenne.desktop.db.DownloadedIds
 import com.lyrenne.desktop.download.CarExport
 import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.playback.DesktopPlayer
@@ -64,6 +67,16 @@ suspend fun loadPlaylistFirstPage(playlistId: String): Result<Pair<PlaylistPage,
         if (token == null) page to false else page.copy(songsContinuation = token) to true
     }
 
+private data class CachedPlaylist(
+    val page: PlaylistPage,
+    val songs: List<SongItem>,
+    val continuation: String?,
+    val signedOut: Boolean,
+)
+
+/** What has been loaded of each playlist this run, so reopening one shows all of it at once. */
+private val playlistCache = java.util.concurrent.ConcurrentHashMap<String, CachedPlaylist>()
+
 @Composable
 fun PlaylistScreen(
     playlistId: String,
@@ -74,7 +87,8 @@ fun PlaylistScreen(
     val scope = rememberCoroutineScope()
     // rememberSaveable: App keeps this screen's state while it is under another on the back
     // stack, so going back restores the page and scroll position instead of refetching.
-    var playlistPage by rememberSaveable { mutableStateOf<PlaylistPage?>(null) }
+    val cached = remember(playlistId) { playlistCache[playlistId] }
+    var playlistPage by rememberSaveable { mutableStateOf(cached?.page) }
     val savedPlaylist by remember(playlistId) {
         com.lyrenne.desktop.db.DatabaseHelper.getPlaylistById(playlistId.removePrefix("VL"))
     }.collectAsState(initial = null)
@@ -83,12 +97,12 @@ fun PlaylistScreen(
     if (confirmDelete) savedPlaylist?.let {
         com.lyrenne.desktop.ui.components.DeletePlaylistDialog(it, onConfirmed = onBack, onDismiss = { confirmDelete = false })
     }
-    var allSongs by rememberSaveable { mutableStateOf<List<SongItem>>(emptyList()) }
-    var isLoading by rememberSaveable { mutableStateOf(true) }
+    var allSongs by rememberSaveable { mutableStateOf(cached?.songs.orEmpty()) }
+    var isLoading by rememberSaveable { mutableStateOf(cached == null) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var continuation by rememberSaveable { mutableStateOf<String?>(null) }
-    var pageSignedOut by rememberSaveable { mutableStateOf(false) }
+    var continuation by rememberSaveable { mutableStateOf(cached?.continuation) }
+    var pageSignedOut by rememberSaveable { mutableStateOf(cached?.signedOut ?: false) }
     var pageFailed by remember { mutableStateOf(false) }
     val playingId by player.select { it.currentSong?.id }
     var query by remember { mutableStateOf("") }
@@ -98,7 +112,24 @@ fun PlaylistScreen(
     val pageLock = remember { Mutex() }
 
     LaunchedEffect(playlistId) {
-        if (playlistPage != null) return@LaunchedEffect // restored from the back stack
+        if (playlistPage != null) {
+            // Already on screen. If it came from the cache, check YouTube for changes quietly.
+            if (cached != null) loadPlaylistFirstPage(playlistId).onSuccess { (page, signedOut) ->
+                pageLock.withLock {
+                    val ids = page.songs.map { it.id }
+                    val changed = ids != allSongs.take(ids.size).map { it.id } ||
+                        page.playlist.songCountText != playlistPage?.playlist?.songCountText ||
+                        (page.songsContinuation == null && ids.size != allSongs.size)
+                    if (changed) {
+                        playlistPage = page
+                        allSongs = page.songs
+                        continuation = page.songsContinuation
+                        pageSignedOut = signedOut
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
         isLoading = true
         error = null
         loadPlaylistFirstPage(playlistId).onSuccess { (page, signedOut) ->
@@ -137,6 +168,18 @@ fun PlaylistScreen(
 
     suspend fun loadAllPages() {
         while (loadNextPage()) Unit
+    }
+
+    LaunchedEffect(playlistPage, allSongs, continuation) {
+        playlistPage?.let { playlistCache[playlistId] = CachedPlaylist(it, allSongs, continuation, pageSignedOut) }
+    }
+
+    // "All downloaded" needs every page. When the first is all on disk, fetch the rest now
+    // instead of waiting for a scroll to the end.
+    LaunchedEffect(playlistPage) {
+        if (playlistPage != null && continuation != null &&
+            allSongs.all { it.id in DownloadedIds.flow.value }
+        ) loadAllPages()
     }
 
     val listState = rememberLazyListState()
@@ -183,10 +226,16 @@ fun PlaylistScreen(
 
     val collapsed by remember { derivedStateOf { listState.headerScrolledAway() } }
     val orderedInfos = remember(orderedSongs) { orderedSongs.map { it.toDesktopSongInfo() } }
-    val playAll = { scope.launch { player.playQueue(orderedInfos, 0) }; Unit }
+    val source = PlaySource.playlist(playlistId)
+    val playing = player.playingFrom(source)
+    val playAll = {
+        if (playing != null) player.togglePlayPause()
+        else scope.launch { player.playQueue(orderedInfos, 0, source) }
+        Unit
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(onBack, playlistPage?.playlist?.title.orEmpty(), collapsed, onPlay = if (playlistPage != null) playAll else null)
+        DetailTopBar(onBack, playlistPage?.playlist?.title.orEmpty(), collapsed, onPlay = if (playlistPage != null) playAll else null, playing = playing)
 
         when {
             isLoading -> {
@@ -229,7 +278,8 @@ fun PlaylistScreen(
                             title = page.playlist.title,
                             meta = listOfNotNull(page.playlist.author?.name, page.playlist.songCountText).joinToString(" • "),
                             onPlay = playAll,
-                            onShuffle = { scope.launch { player.playQueue(allSongs.map { it.toDesktopSongInfo() }.shuffled(), 0) } },
+                            playing = playing,
+                            onShuffle = { scope.launch { player.playQueue(allSongs.map { it.toDesktopSongInfo() }.shuffled(), 0, source) } },
                             onDownload = {
                                 // Load ALL remaining pages before downloading
                                 scope.launch {
@@ -252,7 +302,7 @@ fun PlaylistScreen(
                                     leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
                                     onClick = {
                                         close()
-                                        scope.launch { player.smartShuffle(allSongs.map { it.toDesktopSongInfo() }) }
+                                        scope.launch { player.smartShuffle(allSongs.map { it.toDesktopSongInfo() }, source) }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -310,7 +360,7 @@ fun PlaylistScreen(
                             player = player,
                             explicit = song.explicit,
                             isPlaying = playingId == song.id,
-                            onClick = { scope.launch { player.playQueue(orderedInfos, index) } }
+                            onClick = { scope.launch { player.playQueue(orderedInfos, index, source) } }
                         )
                     }
 

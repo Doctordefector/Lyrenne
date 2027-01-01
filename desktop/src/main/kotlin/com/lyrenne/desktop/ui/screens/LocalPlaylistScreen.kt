@@ -7,6 +7,8 @@ import com.lyrenne.desktop.ui.components.ConfirmDialog
 import com.lyrenne.desktop.ui.components.DetailTopBar
 import com.lyrenne.desktop.ui.components.headerScrolledAway
 import com.lyrenne.desktop.ui.components.DetailHeader
+import com.lyrenne.desktop.ui.components.PlaySource
+import com.lyrenne.desktop.ui.components.playingFrom
 import com.lyrenne.desktop.ui.components.TrackRow
 import com.lyrenne.desktop.ui.components.select
 import androidx.compose.foundation.clickable
@@ -56,7 +58,7 @@ fun LocalPlaylistScreen(
 ) {
     val scope = rememberCoroutineScope()
     val playlist by remember(playlistId) { DatabaseHelper.getPlaylistById(playlistId) }.collectAsState(initial = null)
-    val songs by remember(playlistId) { DatabaseHelper.getSongsForPlaylist(playlistId) }.collectAsState(initial = emptyList())
+    val songs by remember(playlistId) { DatabaseHelper.getSongsForPlaylist(playlistId) }.collectAsState(initial = remember(playlistId) { DatabaseHelper.getSongsForPlaylistOnce(playlistId) })
     val artistNamesMap = remember(songs) { DatabaseHelper.getAllSongArtistNames() }
 
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -111,7 +113,13 @@ fun LocalPlaylistScreen(
 
     val listState = rememberLazyListState()
     val collapsed by remember { derivedStateOf { listState.headerScrolledAway() } }
-    val playAll = { scope.launch { player.playQueue(ordered) }; Unit }
+    val source = PlaySource.playlist(playlistId)
+    val playing = player.playingFrom(source)
+    val playAll = {
+        if (playing != null) player.togglePlayPause()
+        else scope.launch { player.playQueue(ordered, sourceId = source) }
+        Unit
+    }
     val name = playlist?.name ?: "Playlist"
     val playingId by player.select { it.currentSong?.id }
     val searching = query.isNotBlank()
@@ -122,7 +130,7 @@ fun LocalPlaylistScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(onBack, name, collapsed, onPlay = if (songs.isNotEmpty()) playAll else null)
+        DetailTopBar(onBack, name, collapsed, onPlay = if (songs.isNotEmpty()) playAll else null, playing = playing)
         com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
@@ -131,7 +139,8 @@ fun LocalPlaylistScreen(
                     title = name,
                     meta = "${songs.size} songs",
                     onPlay = playAll,
-                    onShuffle = { scope.launch { player.playQueue(ordered.shuffled()) } },
+                    playing = playing,
+                    onShuffle = { scope.launch { player.playQueue(ordered.shuffled(), sourceId = source) } },
                     onDownload = { DownloadManager.queueDownloads(ordered, subfolder = playlist?.name) },
                     downloadIds = ordered.map { it.id },
                     below = {
@@ -143,7 +152,7 @@ fun LocalPlaylistScreen(
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },
                             leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
-                            onClick = { close(); scope.launch { player.smartShuffle(ordered) } }
+                            onClick = { close(); scope.launch { player.smartShuffle(ordered, source) } }
                         )
                         DropdownMenuItem(
                             text = { Text("Export to folder") },
@@ -204,7 +213,7 @@ fun LocalPlaylistScreen(
                         song = song,
                         isPlaying = playingId == song.id,
                         player = player,
-                        onClick = { scope.launch { player.playQueue(ordered, index) } },
+                        onClick = { scope.launch { player.playQueue(ordered, index, source) } },
                         onMoveUp = if (index > 0 && canMove) {
                             { scope.launch(Dispatchers.IO) { reorderPlaylistSongs(playlistId, songs, index, index - 1) } }
                         } else null,
@@ -283,14 +292,20 @@ fun AutoPlaylistScreen(
 
     val listState = rememberLazyListState()
     val collapsed by remember { derivedStateOf { listState.headerScrolledAway() } }
-    val playAll = { scope.launch { player.playQueue(songInfos) }; Unit }
+    val source = PlaySource.auto(type.name)
+    val playing = player.playingFrom(source)
+    val playAll = {
+        if (playing != null) player.togglePlayPause()
+        else scope.launch { player.playQueue(songInfos, sourceId = source) }
+        Unit
+    }
     val playingId by player.select { it.currentSong?.id }
     val shown = remember(songInfos, query) {
         songInfos.withIndex().filter { (_, song) -> matchesQuery(query, song.title, song.artist, song.album) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(onBack, type.title, collapsed, onPlay = if (songInfos.isNotEmpty()) playAll else null)
+        DetailTopBar(onBack, type.title, collapsed, onPlay = if (songInfos.isNotEmpty()) playAll else null, playing = playing)
         com.lyrenne.desktop.ui.components.ScrollbarLazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = LyrenneTokens.contentPadding)) {
             item {
                 DetailHeader(
@@ -299,7 +314,8 @@ fun AutoPlaylistScreen(
                     title = type.title,
                     meta = "${songInfos.size} songs",
                     onPlay = playAll,
-                    onShuffle = { scope.launch { player.playQueue(songInfos.shuffled()) } },
+                    playing = playing,
+                    onShuffle = { scope.launch { player.playQueue(songInfos.shuffled(), sourceId = source) } },
                     onDownload = if (type == AutoPlaylistType.DOWNLOADED) null else {
                         { DownloadManager.queueDownloads(songInfos, subfolder = type.title) }
                     },
@@ -308,7 +324,7 @@ fun AutoPlaylistScreen(
                         DropdownMenuItem(
                             text = { Text("Smart shuffle") },
                             leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
-                            onClick = { close(); scope.launch { player.smartShuffle(songInfos) } }
+                            onClick = { close(); scope.launch { player.smartShuffle(songInfos, source) } }
                         )
                     }
                 )
@@ -342,7 +358,7 @@ fun AutoPlaylistScreen(
                         song = song,
                         isPlaying = playingId == song.id,
                         player = player,
-                        onClick = { scope.launch { player.playQueue(songInfos, index) } }
+                        onClick = { scope.launch { player.playQueue(songInfos, index, source) } }
                     )
                 }
                 item { Spacer(Modifier.height(16.dp)) }

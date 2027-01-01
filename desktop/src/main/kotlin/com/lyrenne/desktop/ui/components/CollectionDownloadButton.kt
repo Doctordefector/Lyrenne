@@ -23,11 +23,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.lyrenne.desktop.db.DatabaseHelper
+import com.lyrenne.desktop.db.DownloadedIds
 import com.lyrenne.desktop.download.DownloadManager
 import com.lyrenne.desktop.download.DownloadProgress
 import com.lyrenne.desktop.download.DownloadStatus
-import kotlinx.coroutines.flow.map
 
 /** Where an album's or playlist's songs stand on this PC, for its download button. */
 internal sealed interface CollectionDownload {
@@ -86,9 +85,7 @@ fun CollectionDownloadButton(
     onDownload: () -> Unit,
     complete: Boolean = true,
 ) {
-    val downloaded by remember {
-        DatabaseHelper.getDownloadedSongs().map { songs -> songs.mapTo(HashSet()) { it.id } }
-    }.collectAsState(initial = emptySet())
+    val downloaded by DownloadedIds.flow.collectAsState()
     val progress by DownloadManager.activeDownloads.collectAsState()
     val state = remember(songIds, downloaded, progress, complete) {
         collectionDownloadState(songIds, downloaded, progress, complete)
